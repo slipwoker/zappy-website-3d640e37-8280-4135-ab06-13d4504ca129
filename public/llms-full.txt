@@ -2,13 +2,13 @@
 
 Danny Mauni is a senior air conditioning technician with extensive hands-on field experience working with thousands of air conditioning units of various types. The business is built on deep professional expertise, reliability, and real-world technical knowledge that sets Danny apart as a seasoned specialist in the HVAC industry.
 
-Source: https://example.com
+Source: https://danny-maoni-air-conditioner-te.zappy5.app
 
 ---
 
 ## טכנאי מזגנים — מאוני טכנאי מזגנים
 
-URL: https://example.com
+URL: https://danny-maoni-air-conditioner-te.zappy5.app
 Description: טכנאי מזגנים מקצועי עם ניסיון עשיר בשטח ואלפי יחידות מיזוג מאחוריו. דני מאוני מספק שירות אמין, מהיר ומדויק לבתים ועסקים בכל רחבי ישראל. צרו קשר עוד היום!
 
 טכנאי מזגנים — דני מאוני טכנאי מזגנים
@@ -673,7 +673,7 @@ Description: טכנאי מזגנים מקצועי עם ניסיון עשיר ב�
 
 ## כל שירותי המזגנים במקום אחד — מאוני טכנאי מזגנים
 
-URL: https://example.com/services
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/services
 Description: תיקון מזגנים, התקנה, תחזוקה שוטפת ושירות לעסקים — הכול תחת קורת גג אחת. דני מאוני מציע פתרונות מקצועיים לכל סוגי יחידות המיזוג. גלו את מלוא השירותים שלנו עכשיו!
 
 כל שירותי המזגנים במקום אחד — דני מאוני טכנאי מזגנים
@@ -1332,7 +1332,7 @@ Description: תיקון מזגנים, התקנה, תחזוקה שוטפת ושי
 
 ## הטכנאי שאפשר לסמוך עליו — מאוני טכנאי מזגנים
 
-URL: https://example.com/about
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/about
 Description: דני מאוני הוא טכנאי מזגנים בכיר עם ידע מעמיק, ניסיון מעשי רב שנים ואלפי יחידות מיזוג שטופל בהן בהצלחה. גלו מה מייחד אותו ולמה לקוחות ממשיכים לחזור אליו שוב ושוב.
 
 הטכנאי שאפשר לסמוך עליו — דני מאוני טכנאי מזגנים
@@ -1923,7 +1923,7 @@ Description: דני מאוני הוא טכנאי מזגנים בכיר עם יד
 
 ## מדיניות פרטיות
 
-URL: https://example.com/privacy
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/privacy
 Description: מדיניות הפרטיות שלנו - כיצד אנו אוספים, משתמשים ומגנים על המידע שלכם
 
 מדיניות פרטיות
@@ -2177,7 +2177,7 @@ Description: מדיניות הפרטיות שלנו - כיצד אנו אוספי
 
 ## הצהרת נגישות
 
-URL: https://example.com/accessibility
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/accessibility
 Description: הצהרת הנגישות שלנו - מחויבותנו לנגישות דיגיטלית
 
 הצהרת נגישות
@@ -2440,7 +2440,7 @@ Description: הצהרת הנגישות שלנו - מחויבותנו לנגיש�
 
 ## תנאי שימוש
 
-URL: https://example.com/terms
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/terms
 Description: תנאי השימוש באתר - הזכויות והחובות של המשתמשים
 
 תנאי שימוש
@@ -2720,21 +2720,21 @@ Description: תנאי השימוש באתר - הזכויות והחובות של
 
 ---
 
-## https://example.com/external-link-1777061735331
+## https://danny-maoni-air-conditioner-te.zappy5.app/external-link-1777061735331
 
-URL: https://example.com/external-link-1777061735331
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/external-link-1777061735331
 
 ---
 
-## https://example.com/external-link-1777062066989
+## https://danny-maoni-air-conditioner-te.zappy5.app/external-link-1777062066989
 
-URL: https://example.com/external-link-1777062066989
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/external-link-1777062066989
 
 ---
 
 ## דברו איתנו — מאוני טכנאי מזגנים
 
-URL: https://example.com/contact
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/contact
 Description: יש לכם מזגן תקול או זקוקים לתחזוקה מקצועית? צרו קשר עם דני מאוני עכשיו וקבלו מענה מהיר, אמין ומקצועי. טכנאי מזגנים שמגיע אליכם — בזמן ובלי הפתעות. השאירו פרטים ונחזור אליכם!
 
 דברו איתנו — דני מאוני טכנאי מזגנים
@@ -3275,7 +3275,7 @@ WhatsApp
 
 ## תעודת הסמכה ממשלתית מוסמך מיזוג וקירור דרג 2
 
-URL: https://example.com/certified-technician-certificate
+URL: https://danny-maoni-air-conditioner-te.zappy5.app/certified-technician-certificate
 Description: דני מאוני טכנאי מזגנים - תעודת הסמכה ממשלתית מוסמך מיזוג וקירור דרג 2
 
 תעודת טכנאי מוסמך
