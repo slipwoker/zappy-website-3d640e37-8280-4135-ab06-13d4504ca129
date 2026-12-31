@@ -7,43 +7,43 @@
 ## Pages
 
 ### טכנאי מזגנים — מאוני טכנאי מזגנים
-https://danny-maoni-air-conditioner-te.zappy5.app
+https://maoni-ac.co.il
 טכנאי מזגנים מקצועי עם ניסיון עשיר בשטח ואלפי יחידות מיזוג מאחוריו. דני מאוני מספק שירות אמין, מהיר ומדויק לבתים ועסקים בכל רחבי ישראל. צרו קשר עוד היום!
 
 ### כל שירותי המזגנים במקום אחד — מאוני טכנאי מזגנים
-https://danny-maoni-air-conditioner-te.zappy5.app/services
+https://maoni-ac.co.il/services
 תיקון מזגנים, התקנה, תחזוקה שוטפת ושירות לעסקים — הכול תחת קורת גג אחת. דני מאוני מציע פתרונות מקצועיים לכל סוגי יחידות המיזוג. גלו את מלוא השירותים שלנו עכשיו!
 
 ### הטכנאי שאפשר לסמוך עליו — מאוני טכנאי מזגנים
-https://danny-maoni-air-conditioner-te.zappy5.app/about
+https://maoni-ac.co.il/about
 דני מאוני הוא טכנאי מזגנים בכיר עם ידע מעמיק, ניסיון מעשי רב שנים ואלפי יחידות מיזוג שטופל בהן בהצלחה. גלו מה מייחד אותו ולמה לקוחות ממשיכים לחזור אליו שוב ושוב.
 
 ### Page
-https://danny-maoni-air-conditioner-te.zappy5.app/external-link-1777061735331
+https://maoni-ac.co.il/external-link-1777061735331
 
 ### Page
-https://danny-maoni-air-conditioner-te.zappy5.app/external-link-1777062066989
+https://maoni-ac.co.il/external-link-1777062066989
 
 ### דברו איתנו — מאוני טכנאי מזגנים
-https://danny-maoni-air-conditioner-te.zappy5.app/contact
+https://maoni-ac.co.il/contact
 יש לכם מזגן תקול או זקוקים לתחזוקה מקצועית? צרו קשר עם דני מאוני עכשיו וקבלו מענה מהיר, אמין ומקצועי. טכנאי מזגנים שמגיע אליכם — בזמן ובלי הפתעות. השאירו פרטים ונחזור אליכם!
 
 ### תעודת טכנאי מוסמך
-https://danny-maoni-air-conditioner-te.zappy5.app/certified-technician-certificate
+https://maoni-ac.co.il/certified-technician-certificate
 דני מאוני טכנאי מזגנים - תעודת הסמכה ממשלתית מוסמך מיזוג וקירור דרג 2
 
 ## Legal & Policy
 
 ### Privacy Policy
-https://danny-maoni-air-conditioner-te.zappy5.app/privacy
+https://maoni-ac.co.il/privacy
 Information about how user data is collected, stored, and protected.
 
 ### Terms & Conditions
-https://danny-maoni-air-conditioner-te.zappy5.app/terms
+https://maoni-ac.co.il/terms
 Legal terms describing service usage, rights, and policies.
 
 ### Accessibility Statement
-https://danny-maoni-air-conditioner-te.zappy5.app/accessibility
+https://maoni-ac.co.il/accessibility
 Information about WCAG compliance and accessibility features.
 
 ---
@@ -56,8 +56,8 @@ Information about WCAG compliance and accessibility features.
 - Address: ראשון לציון , ישראל
 
 ### Contact form
-- URL: https://danny-maoni-air-conditioner-te.zappy5.app/contact
-- Endpoint: https://danny-maoni-air-conditioner-te.zappy5.app/api/email/contact-form
+- URL: https://maoni-ac.co.il/contact
+- Endpoint: https://maoni-ac.co.il/api/email/contact-form
 - Method: POST
 - Content-Type: application/json
 - Fields:
@@ -93,6 +93,6 @@ Danny Mauni is a senior air conditioning technician with extensive hands-on fiel
 
 # Machine-readable feeds
 
-- Sitemap (XML): https://danny-maoni-air-conditioner-te.zappy5.app/sitemap.xml
-- Robots: https://danny-maoni-air-conditioner-te.zappy5.app/robots.txt
-- Flattened page text (for LLMs): https://danny-maoni-air-conditioner-te.zappy5.app/llms-full.txt
+- Sitemap (XML): https://maoni-ac.co.il/sitemap.xml
+- Robots: https://maoni-ac.co.il/robots.txt
+- Flattened page text (for LLMs): https://maoni-ac.co.il/llms-full.txt

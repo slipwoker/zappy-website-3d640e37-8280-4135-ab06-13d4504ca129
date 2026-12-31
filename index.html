@@ -1,6 +1,4 @@
-<!DOCTYPE html>
-<html lang="he" dir="rtl">
-<head>
+<!DOCTYPE html><html lang="he" dir="rtl"><head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="index, follow">
@@ -161,26 +159,31 @@
       // Track button clicks (counted as actions)
       if (target.tagName === 'BUTTON' || target.closest('button')) {
         var button = target.tagName === 'BUTTON' ? target : target.closest('button');
-        trackEvent('click', {
+        var clickMeta = {
           element: 'button',
           text: button.textContent.trim().substring(0, 100),
           id: button.id || null,
           class: button.className || null
-        });
+        };
+        
+        trackEvent('click', clickMeta);
       }
       
       // Track link clicks (navigation - not counted as actions)
       else if (target.tagName === 'A' || target.closest('a')) {
         var link = target.tagName === 'A' ? target : target.closest('a');
-        trackEvent('navigation', {
+        var navMeta = {
           element: 'link',
           text: link.textContent.trim().substring(0, 100),
           href: link.href,
           external: link.hostname !== window.location.hostname
-        });
+        };
+        
+        trackEvent('navigation', navMeta);
       }
     }, true);
   }
+  
   
   // Track form submissions
   if (config.trackFormSubmissions) {
@@ -218,11 +221,501 @@
 })();
 </script>
 <!-- End Zappy Analytics -->
+<!-- Zappy Marketing Events -->
+<script>
+(function() {
+  'use strict';
+  if (window.zappyFireMarketingEvent) return;
+
+  var ECOM_MODE = "";
+  var IS_CATALOG = false;
+  var IS_FULL = false;
+  var DIRECT_GA = false;
+  var DIRECT_META = false;
+  var GA_SEND_TO = "";
+
+  var ECOM_ALIAS = {
+    begin_checkout: 'checkout_started',
+    purchase: 'checkout_complete',
+    add_to_cart: 'add_to_cart',
+    view_product: 'view_product'
+  };
+
+  function pagePath() {
+    try {
+      if (window.ZAPPY_CONFIG && window.ZAPPY_CONFIG.currentPagePath) {
+        return window.ZAPPY_CONFIG.currentPagePath;
+      }
+    } catch (e) {}
+    try { return window.location.pathname || '/'; } catch (e2) { return '/'; }
+  }
+
+  function normalizeItems(meta) {
+    meta = meta || {};
+    var raw = meta.items || meta.cartItems || meta.cart_items || meta.lineItems || [];
+    if (!Array.isArray(raw)) raw = [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var item = raw[i];
+      if (!item || typeof item !== 'object') continue;
+      var id = String(item.item_id || item.productId || item.product_id || item.id || '').trim();
+      var name = String(item.item_name || item.productName || item.product_name || item.name || '').trim();
+      var price = parseFloat(item.price != null ? item.price : (item.unitPrice != null ? item.unitPrice : 0)) || 0;
+      var quantity = Math.max(1, parseInt(item.quantity != null ? item.quantity : (item.qty != null ? item.qty : 1), 10) || 1);
+      if (!id && !name) continue;
+      out.push({ item_id: id || name, item_name: name || id, price: price, quantity: quantity });
+    }
+    return out;
+  }
+
+  function buildGa4Params(eventId, meta) {
+    meta = meta || {};
+    var items = normalizeItems(meta);
+    var value = parseFloat(meta.value != null ? meta.value : (meta.total != null ? meta.total : 0)) || 0;
+    var currency = String(meta.currency || 'USD').toUpperCase();
+
+    if (eventId === 'checkout_complete') {
+      return {
+        transaction_id: String(meta.transaction_id || meta.orderId || meta.order_id || meta.orderNumber || '') || undefined,
+        value: value,
+        currency: currency,
+        items: items
+      };
+    }
+    if (eventId === 'checkout_started') {
+      return { value: value, currency: currency, items: items };
+    }
+    if (eventId === 'add_to_cart') {
+      var atcItems = items.length ? items : [{
+        item_id: String(meta.productId || meta.product_id || ''),
+        item_name: String(meta.productName || meta.product_name || ''),
+        price: parseFloat(meta.value != null ? meta.value : (meta.price != null ? meta.price : 0)) || 0,
+        quantity: parseInt(meta.quantity != null ? meta.quantity : 1, 10) || 1
+      }].filter(function(x) { return x.item_id || x.item_name; });
+      return {
+        value: value || (atcItems[0] ? atcItems[0].price * atcItems[0].quantity : 0),
+        currency: currency,
+        items: atcItems
+      };
+    }
+    if (eventId === 'view_product') {
+      var vpItems = items.length ? items : [{
+        item_id: String(meta.productId || meta.product_id || ''),
+        item_name: String(meta.productName || meta.product_name || ''),
+        price: parseFloat(meta.price != null ? meta.price : (meta.value != null ? meta.value : 0)) || 0,
+        quantity: 1
+      }].filter(function(x) { return x.item_id || x.item_name; });
+      return {
+        currency: currency,
+        value: value || (vpItems[0] ? vpItems[0].price : 0),
+        items: vpItems
+      };
+    }
+    if (eventId === 'whatsapp_click' || eventId === 'phone_click') {
+      return { method: eventId === 'whatsapp_click' ? 'whatsapp' : 'phone', page_path: meta.pagePath || pagePath() };
+    }
+    if (eventId === 'contact_form_submitted' || eventId === 'product_inquiry') {
+      return { page_path: meta.pagePath || pagePath() };
+    }
+    return meta;
+  }
+
+  function buildMetaParams(eventId, meta) {
+    meta = meta || {};
+    var items = normalizeItems(meta);
+    var value = parseFloat(meta.value != null ? meta.value : (meta.total != null ? meta.total : 0)) || 0;
+    var currency = String(meta.currency || 'USD').toUpperCase();
+    var contentIds = [];
+    var numItems = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].item_id) contentIds.push(items[i].item_id);
+      numItems += items[i].quantity || 1;
+    }
+
+    if (eventId === 'checkout_complete') {
+      return {
+        value: value,
+        currency: currency,
+        content_ids: contentIds.length ? contentIds : undefined,
+        content_type: 'product',
+        num_items: numItems || undefined,
+        order_id: String(meta.order_id || meta.orderId || meta.transaction_id || meta.orderNumber || '') || undefined
+      };
+    }
+    if (eventId === 'checkout_started') {
+      return {
+        value: value,
+        currency: currency,
+        content_ids: contentIds.length ? contentIds : undefined,
+        content_type: 'product',
+        num_items: numItems || parseInt(meta.itemCount != null ? meta.itemCount : 0, 10) || undefined
+      };
+    }
+    if (eventId === 'add_to_cart') {
+      var id = String(meta.productId || meta.product_id || contentIds[0] || '');
+      return {
+        value: value || (items[0] ? items[0].price * items[0].quantity : 0),
+        currency: currency,
+        content_ids: id ? [id] : (contentIds.length ? contentIds : undefined),
+        content_type: 'product',
+        content_name: meta.productName || meta.product_name || (items[0] && items[0].item_name),
+        num_items: parseInt(meta.quantity != null ? meta.quantity : (numItems || 1), 10) || 1
+      };
+    }
+    if (eventId === 'view_product') {
+      var vid = String(meta.productId || meta.product_id || contentIds[0] || '');
+      return {
+        value: value || parseFloat(meta.price != null ? meta.price : 0) || 0,
+        currency: currency,
+        content_ids: vid ? [vid] : (contentIds.length ? contentIds : undefined),
+        content_type: 'product',
+        content_name: meta.productName || meta.product_name || (items[0] && items[0].item_name)
+      };
+    }
+    if (eventId === 'whatsapp_click' || eventId === 'phone_click') {
+      return {
+        content_name: eventId === 'whatsapp_click' ? 'WhatsApp' : 'Phone',
+        content_category: 'contact'
+      };
+    }
+    if (eventId === 'contact_form_submitted' || eventId === 'product_inquiry') {
+      return {
+        content_name: eventId === 'product_inquiry' ? 'Product inquiry' : 'Contact form',
+        content_category: meta.productName || meta.product_name || undefined
+      };
+    }
+    return meta;
+  }
+
+  var PLATFORM = {
+    whatsapp_click: { ga4: 'contact', meta: 'Contact', gtm: 'whatsapp_click', ecom: false },
+    phone_click: { ga4: 'contact', meta: 'Contact', gtm: 'phone_click', ecom: false },
+    contact_form_submitted: { ga4: 'generate_lead', meta: 'Lead', gtm: 'contact_form_submitted', ecom: false },
+    checkout_started: { ga4: 'begin_checkout', meta: 'InitiateCheckout', gtm: 'begin_checkout', ecom: true },
+    checkout_complete: { ga4: 'purchase', meta: 'Purchase', gtm: 'purchase', ecom: true },
+    product_inquiry: { ga4: 'generate_lead', meta: 'Lead', gtm: 'product_inquiry', ecom: false },
+    add_to_cart: { ga4: 'add_to_cart', meta: 'AddToCart', gtm: 'add_to_cart', ecom: true },
+    view_product: { ga4: 'view_item', meta: 'ViewContent', gtm: 'view_item', ecom: true }
+  };
+
+  function purchaseDedupKey(orderId) {
+    return 'zappy_purchase_fired_' + String(orderId || '');
+  }
+
+  function purchaseMetaDedupKey(orderId) {
+    return 'zappy_purchase_meta_fired_' + String(orderId || '');
+  }
+
+  function alreadyFiredPurchase(orderId) {
+    if (!orderId) return false;
+    try {
+      return window.sessionStorage.getItem(purchaseDedupKey(orderId)) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function markPurchaseFired(orderId) {
+    if (!orderId) return;
+    try { window.sessionStorage.setItem(purchaseDedupKey(orderId), '1'); } catch (e) {}
+  }
+
+  function alreadyFiredPurchaseMeta(orderId) {
+    if (!orderId) return false;
+    try {
+      return window.sessionStorage.getItem(purchaseMetaDedupKey(orderId)) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function markPurchaseMetaFired(orderId) {
+    if (!orderId) return;
+    try { window.sessionStorage.setItem(purchaseMetaDedupKey(orderId), '1'); } catch (e) {}
+  }
+
+  function getPendingMetaEvents() {
+    try {
+      if (!Array.isArray(window.__zappyPendingMetaEvents)) {
+        window.__zappyPendingMetaEvents = [];
+      }
+      return window.__zappyPendingMetaEvents;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function enqueueMetaEvent(eventName, params, orderId) {
+    var q = getPendingMetaEvents();
+    if (orderId) {
+      for (var i = 0; i < q.length; i++) {
+        if (q[i] && q[i].orderId === orderId && q[i].eventName === eventName) return;
+      }
+    }
+    q.push({ eventName: eventName, params: params || {}, orderId: orderId || null });
+  }
+
+  /**
+   * Live sites replace the eager Meta snippet with a consent-gated lazy
+   * loader. Payment providers bounce the shopper back to /order-success
+   * before CookieConsent hydrates, so confirm-order used to fire Purchase
+   * while window.fbq was still undefined — then sessionStorage blocked a
+   * retry. Queue until fbq exists, then flush.
+   */
+  function flushPendingMetaEvents() {
+    if (typeof window.fbq !== 'function') return;
+    var q = getPendingMetaEvents().slice();
+    try { window.__zappyPendingMetaEvents = []; } catch (e) {}
+    for (var i = 0; i < q.length; i++) {
+      var item = q[i];
+      if (!item || !item.eventName) continue;
+      if (item.orderId && alreadyFiredPurchaseMeta(item.orderId)) continue;
+      try {
+        window.fbq('track', item.eventName, item.params || {});
+        if (item.orderId) markPurchaseMetaFired(item.orderId);
+      } catch (e2) {}
+    }
+  }
+  window.zappyFlushPendingMetaEvents = flushPendingMetaEvents;
+
+  if (DIRECT_META) {
+    var metaFlushAttempts = 0;
+    var metaFlushTimer = setInterval(function() {
+      metaFlushAttempts++;
+      flushPendingMetaEvents();
+      var pendingLen = 0;
+      try { pendingLen = (window.__zappyPendingMetaEvents || []).length; } catch (e) {}
+      if ((pendingLen === 0 && typeof window.fbq === 'function') || metaFlushAttempts > 60) {
+        clearInterval(metaFlushTimer);
+      }
+    }, 500);
+  }
+
+  /**
+   * Fire a marketing event to first-party analytics + GA4/GTM/Meta when present.
+   * @param {string} eventName marketing ID or ecommerce alias
+   * @param {object} [metadata]
+   * @param {{ skipFirstParty?: boolean }} [opts]
+   */
+  window.zappyFireMarketingEvent = function(eventName, metadata, opts) {
+    try {
+      opts = opts || {};
+      metadata = metadata || {};
+      var eventId = ECOM_ALIAS[eventName] || eventName;
+      var plat = PLATFORM[eventId];
+      if (!plat) return;
+
+      if (!metadata.pagePath && !metadata.page_path) {
+        metadata.pagePath = pagePath();
+      }
+
+      var oid = '';
+      var purchaseAlreadySent = false;
+      var purchaseMetaAlreadySent = false;
+      if (eventId === 'checkout_complete') {
+        oid = String(metadata.orderId || metadata.order_id || metadata.transaction_id || '');
+        purchaseAlreadySent = !!(oid && alreadyFiredPurchase(oid));
+        purchaseMetaAlreadySent = !!(oid && alreadyFiredPurchaseMeta(oid));
+        if (purchaseAlreadySent && purchaseMetaAlreadySent) return;
+      }
+
+      // First-party (skip when already tracked via zappyTrackEcomAnalytics path
+      // that opts out, or when caller already recorded under a different name)
+      if (!opts.skipFirstParty && !purchaseAlreadySent) {
+        try {
+          if (window.zappyAnalytics && typeof window.zappyAnalytics.track === 'function') {
+            window.zappyAnalytics.track(eventId, metadata);
+          }
+        } catch (e1) {}
+      }
+
+      // GTM / dataLayer — platform-standard ecommerce event names.
+      // Always push. A bare gtag.js snippet ignores plain event objects;
+      // a GTM container is what turns them into GA4/Ads hits.
+      if (!purchaseAlreadySent) {
+        try {
+          window.dataLayer = window.dataLayer || [];
+          if (plat.ecom) {
+            var ga4ForGtm = buildGa4Params(eventId, metadata);
+            var ecommerce = {};
+            if (ga4ForGtm.transaction_id) ecommerce.transaction_id = ga4ForGtm.transaction_id;
+            if (ga4ForGtm.value != null) ecommerce.value = ga4ForGtm.value;
+            if (ga4ForGtm.currency) ecommerce.currency = ga4ForGtm.currency;
+            if (ga4ForGtm.items) ecommerce.items = ga4ForGtm.items;
+            // Clear first so GTM does not merge this hit with the previous ecommerce object.
+            window.dataLayer.push({ ecommerce: null });
+            window.dataLayer.push({ event: plat.gtm, ecommerce: ecommerce });
+            // Secondary Zappy-specific trigger for merchants who want it
+            if (eventId === 'checkout_complete' || eventId === 'checkout_started') {
+              window.dataLayer.push({ ecommerce: null });
+              window.dataLayer.push({ event: eventId, ecommerce: ecommerce });
+            }
+          } else {
+            var dl = { event: plat.gtm };
+            for (var k in metadata) {
+              if (Object.prototype.hasOwnProperty.call(metadata, k)) dl[k] = metadata[k];
+            }
+            window.dataLayer.push(dl);
+          }
+        } catch (e2) {}
+
+        // Direct Google Analytics snippet only. GTM also defines window.gtag;
+        // calling it then sends the same event again to every Google tag the
+        // container loaded. send_to keeps a direct GA install off those tags
+        // when the merchant also has GTM.
+        if (DIRECT_GA) {
+          try {
+            if (typeof window.gtag === 'function') {
+              var gaParams = buildGa4Params(eventId, metadata);
+              if (GA_SEND_TO && gaParams && typeof gaParams === 'object') {
+                var gaCopy = {};
+                for (var gk in gaParams) {
+                  if (Object.prototype.hasOwnProperty.call(gaParams, gk)) gaCopy[gk] = gaParams[gk];
+                }
+                gaCopy.send_to = GA_SEND_TO;
+                gaParams = gaCopy;
+              }
+              window.gtag('event', plat.ga4, gaParams);
+            }
+          } catch (e3) {}
+        }
+
+        if (oid) markPurchaseFired(oid);
+      }
+
+      // Meta Pixel — only the Zappy pixel integration. A pixel pasted inside
+      // GTM already initializes fbq; calling it from here would double-count.
+      // Live sites lazy-load fbq after marketing consent. If the stub is not
+      // defined yet, queue and flush when the pixel arrives.
+      if (DIRECT_META) {
+        try {
+          if (purchaseMetaAlreadySent) {
+            // already delivered to Meta
+          } else {
+            var metaParams = buildMetaParams(eventId, metadata);
+            if (typeof window.fbq === 'function') {
+              window.fbq('track', plat.meta, metaParams);
+              if (oid) markPurchaseMetaFired(oid);
+            } else {
+              enqueueMetaEvent(plat.meta, metaParams, eventId === 'checkout_complete' ? oid : null);
+            }
+          }
+        } catch (e4) {}
+      }
+    } catch (err) {}
+  };
+
+  // ---- Click listeners (capture) ----
+  var recent = Object.create(null);
+  function dedupe(key) {
+    var now = Date.now();
+    if (recent[key] && now - recent[key] < 800) return true;
+    recent[key] = now;
+    return false;
+  }
+
+  function closest(el, selector) {
+    if (!el) return null;
+    if (el.closest) return el.closest(selector);
+    return null;
+  }
+
+  function findAnchor(el) {
+    var node = el;
+    while (node && node !== document) {
+      if (node.tagName === 'A') return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function isWhatsAppHref(href) {
+    if (!href) return false;
+    var h = String(href).toLowerCase();
+    return h.indexOf('wa.me/') !== -1 ||
+      h.indexOf('api.whatsapp.com') !== -1 ||
+      h.indexOf('whatsapp.com/send') !== -1 ||
+      h.indexOf('whatsapp:') === 0;
+  }
+
+  document.addEventListener('click', function(e) {
+    try {
+      var target = e.target;
+      if (!target) return;
+
+      // WhatsApp
+      var waFloat = closest(target, '.whatsapp-float, a.whatsapp-float, [data-zappy-whatsapp]');
+      var anchor = findAnchor(target);
+      var href = (anchor && anchor.href) || '';
+      if (waFloat || (anchor && isWhatsAppHref(href))) {
+        if (!dedupe('wa:' + href)) {
+          var waSource = waFloat ? 'float' : 'link';
+          window.zappyFireMarketingEvent('whatsapp_click', {
+            source: waSource,
+            href: href || null,
+            pagePath: pagePath()
+          });
+        }
+        return;
+      }
+
+      // Phone
+      var phoneBtn = closest(target, '.phone-header-btn, .nav-phone-btn, .call-btn, [data-zappy-phone]');
+      var telHref = '';
+      if (anchor && anchor.href && String(anchor.href).toLowerCase().indexOf('tel:') === 0) {
+        telHref = anchor.href;
+      } else if (phoneBtn && phoneBtn.href && String(phoneBtn.href).toLowerCase().indexOf('tel:') === 0) {
+        telHref = phoneBtn.href;
+      }
+      if (phoneBtn || telHref) {
+        var phone = '';
+        if (telHref) {
+          phone = String(telHref).replace(/^tel:/i, '').trim();
+        }
+        if (!dedupe('tel:' + (phone || (phoneBtn && phoneBtn.id) || 'btn'))) {
+          window.zappyFireMarketingEvent('phone_click', {
+            source: phoneBtn ? 'button' : 'link',
+            phone: phone || null,
+            href: telHref || null,
+            pagePath: pagePath()
+          });
+        }
+        return;
+      }
+
+      // Catalog / product inquiry
+      if (IS_CATALOG || IS_FULL) {
+        var inq = closest(target, '.card-inquiry-btn, #zappy-pdp-inquiry-btn, a.inquiry-btn');
+        if (inq) {
+          if (!dedupe('inq:' + (inq.id || inq.className))) {
+            var product = window.currentProduct || null;
+            var productId = (inq.getAttribute && inq.getAttribute('data-product-id')) ||
+              (product && product.id) || null;
+            var productName = (inq.getAttribute && inq.getAttribute('data-product-name')) ||
+              (product && product.name) || null;
+            var channel = 'contact_page';
+            var inqHref = (inq.tagName === 'A' && inq.href) ? inq.href : '';
+            if (inqHref && String(inqHref).toLowerCase().indexOf('mailto:') === 0) channel = 'mailto';
+            window.zappyFireMarketingEvent('product_inquiry', {
+              source: inq.id === 'zappy-pdp-inquiry-btn' ? 'pdp' : 'card',
+              productId: productId,
+              productName: productName,
+              channel: channel,
+              pagePath: pagePath()
+            });
+          }
+        }
+      }
+    } catch (err) {}
+  }, true);
+})();
+</script>
     <meta property="og:title" content="טכנאי מזגנים — מאוני טכנאי מזגנים">
     <meta property="og:description" content="טכנאי מזגנים מקצועי עם ניסיון עשיר בשטח ואלפי יחידות מיזוג מאחוריו. דני מאוני מספק שירות אמין, מהיר ומדויק לבתים ועסקים בכל רחבי ישראל. צרו קשר עוד היום!">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="טכנאי מזגנים — מאוני טכנאי מזגנים">
     <meta name="twitter:description" content="טכנאי מזגנים מקצועי עם ניסיון עשיר בשטח ואלפי יחידות מיזוג מאחוריו. דני מאוני מספק שירות אמין, מהיר ומדויק לבתים ועסקים בכל רחבי ישראל. צרו קשר עוד היום!">
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"LocalBusiness","@id":"https://maoni-ac.co.il#organization","name":"דני מאוני טכנאי מזגנים","url":"https://maoni-ac.co.il","description":"Danny Mauni is a senior air conditioning technician with extensive hands-on field experience working with thousands of air conditioning units of various types. The business is built on deep professional expertise, reliability, and real-world technical knowledge that sets Danny apart as a seasoned specialist in the HVAC industry.","address":{"@type":"PostalAddress","streetAddress":"ראשון לציון , ישראל"},"contactPoint":[{"@type":"ContactPoint","contactType":"customer service","email":"dani53@012.net.il","telephone":"0508819887"}]},{"@type":"WebSite","@id":"https://maoni-ac.co.il#website","url":"https://maoni-ac.co.il","name":"דני מאוני טכנאי מזגנים","publisher":{"@id":"https://maoni-ac.co.il#organization"}}]}</script>
     <meta property="og:type" content="website">
   <meta property="og:locale" content="he_IL">
   
@@ -230,9 +723,7 @@
   
   
   
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
-    <!-- Favicons -->
+  <!-- Favicons -->
     <link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
     <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16x16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png">
@@ -242,9 +733,9 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <!-- Cookie Consent -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vanilla-cookieconsent@3/dist/cookieconsent.css">
-    <script src="https://cdn.jsdelivr.net/npm/vanilla-cookieconsent@3/dist/cookieconsent.umd.js"></script>
+    
     <!-- Mickidum Accessibility Toolbar -->
-    <script src="https://cdn.jsdelivr.net/gh/mickidum/acc_toolbar/acctoolbar/acctoolbar.min.js"></script>
+    
 
           <style id="zappy-cta-mobile-style">
             /* Hide CTA list item on desktop (tablets and up) */
@@ -682,8 +1173,68 @@
               });
             })();
           </script>
+    <style id="zappy-critical-above-fold-css">
+html{box-sizing:border-box;-webkit-text-size-adjust:100%}*,*::before,*::after{box-sizing:inherit}body{margin:0;min-width:320px;overflow-x:clip}img,svg,video{max-width:100%;height:auto}main{display:block}.container{width:min(100% - 32px,1200px);margin-inline:auto}.navbar,nav.navbar,header .navbar,header[role="banner"]{position:relative;z-index:1000;width:100%}.nav-container,.navbar .container{display:flex;align-items:center;justify-content:space-between;min-height:64px}.logo,.logo-link img{display:block;width:35px;height:35px;object-fit:contain}.nav-menu,#navMenu{list-style:none;margin:0;padding:0}.navbar a,.nav-menu a,#navMenu a,.navbar .nav-links a{color:inherit;text-decoration:none}.navbar .sub-menu,.nav-menu .sub-menu,#navMenu .sub-menu{display:none}.fa,.fas,.far,.fab,.fa-solid,.fa-regular,.fa-brands{display:inline-block;min-width:1em;text-align:center}html:not(#zappy-noop)[data-zappy-site-type="ecommerce"] .phone-header-btn,html:not(#zappy-noop) .navbar:has(.nav-ecommerce-icons)>.phone-header-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;pointer-events:none!important}.zappy-preview-empty-store-cta{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;overflow:hidden!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important}.zappy-catalog-menu{background:var(--surface-color,var(--surface,linear-gradient(135deg,#f8f9fa 0%,#fff 100%)));border-bottom:1px solid var(--border-color,#e5e7eb);padding:0;position:sticky;top:0;z-index:90}.zappy-catalog-menu[dir=rtl],.zappy-catalog-menu.rtl{direction:rtl}.zappy-catalog-menu[dir=ltr],.zappy-catalog-menu.ltr{direction:ltr}.catalog-menu-container{max-width:1440px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:10px 24px;overflow:visible}.catalog-menu-categories,.catalog-menu-list{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0;padding:0;list-style:none}.catalog-menu-item{display:inline-flex;align-items:center;padding:8px 16px;font-size:14px;font-weight:500;color:var(--text-color,var(--text,#374151));text-decoration:none;border-radius:20px;white-space:nowrap}.catalog-menu-all{background:var(--primary-color,var(--primary,#111));color:var(--text-light,#fff)!important}.catalog-menu-parent{position:relative;display:inline-flex;align-items:center}.catalog-menu-trigger{display:inline-flex;align-items:center;gap:6px}.catalog-menu-chevron{flex-shrink:0}.catalog-menu-parent>.sub-menu{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}.hero-section,.index-hero-section,section[class*="hero"]{position:relative;overflow:hidden}.hero-section,.index-hero-section{min-height:560px}section[data-hero-type*="fullscreen"]{min-height:100vh}.hero-bg-wrapper,.hero-bg-image,section[class*="hero"] [class*="hero-bg"]{position:absolute;inset:0;width:100%;height:100%}.hero-bg-wrapper img,.hero-bg-image img,section[class*="hero"] [data-hero-bg],section[class*="hero"] img[data-hero-background="true"]{width:100%!important;height:100%!important;object-fit:cover!important;display:block}.hero-content,section[class*="hero"] .container{position:relative;z-index:2}@media(max-width:768px){:root{--header-height:72px;--total-header-height:72px;--zappy-mobile-menu-top:72px}html[data-zappy-site-type="ecommerce"] body{padding-top:var(--total-header-height,72px)}html[data-zappy-site-type="ecommerce"] body>nav.navbar,html[data-zappy-site-type="ecommerce"] body>.navbar:not(.zappy-catalog-menu){position:fixed!important;top:0;left:0;right:0;z-index:100000;width:100%;margin-bottom:0}.zappy-catalog-menu{position:fixed;top:var(--header-height,72px);left:0;right:0;z-index:99999}.nav-container,.navbar .container{min-height:60px}.nav-menu,#navMenu{max-width:100vw;overflow-x:hidden}.hero-section,.index-hero-section,section[class*="hero"],section[data-hero-type*="fullscreen"]{min-height:100svh}.hero-bg-wrapper,.hero-bg-image,.hero-scrim{min-height:100svh}}
+
+
+/* ZAPPY_ANNOUNCEMENT_HEADER_OFFSET_CSS_V3 */
+:root {
+  --zappy-header-stack-height: calc(var(--zappy-announcement-height, 40px) + var(--header-height, 72px));
+}
+body:has(.zappy-announcement-bar) nav.navbar:not(.zappy-catalog-menu),
+body:has(.zappy-announcement-bar) header.navbar,
+body:has(.zappy-announcement-bar) .navbar:not(.zappy-catalog-menu):not(.mobile-search-panel) {
+  top: var(--zappy-announcement-height, 40px) !important;
+}
+/* First-paint: pull fullscreen heroes behind the fixed announcement+nav so a
+   transparent --nav-bg does not flash the cream body strip (live FOUC that
+   preview never showed because preview injects the same underlap eagerly). */
+body:has(.zappy-announcement-bar) section[data-hero-type^="fullscreen"],
+body:has(.zappy-announcement-bar) .index-hero-section,
+body:has(.zappy-announcement-bar) main > section[class*="hero"]:first-of-type {
+  margin-top: calc(-1 * var(--zappy-header-stack-height)) !important;
+  padding-top: calc(var(--zappy-header-stack-height)) !important;
+}
+
+
+
+/* ZAPPY_CONTENT_ALIGNMENT_FIRST_PAINT_CSS_V1 */
+[data-zappy-content-align] {
+  display: flex !important;
+  flex-direction: column !important;
+}
+[data-zappy-content-align^="top-"] { justify-content: flex-start !important; }
+[data-zappy-content-align^="upper-"],
+[data-zappy-content-align^="center-"],
+[data-zappy-content-align^="lower-"] { justify-content: center !important; }
+[data-zappy-content-align^="bottom-"] { justify-content: flex-end !important; }
+[data-zappy-content-align$="-left"],
+[data-zappy-content-align$="-mid-left"] {
+  align-items: flex-start !important;
+  text-align: start !important;
+}
+[data-zappy-content-align$="-center"] {
+  align-items: center !important;
+  text-align: center !important;
+}
+[data-zappy-content-align$="-right"],
+[data-zappy-content-align$="-mid-right"] {
+  align-items: flex-end !important;
+  text-align: end !important;
+}
+[data-zappy-content-align] [data-zappy-align-target] {
+  margin-left: auto;
+  margin-right: auto;
+}
+[data-zappy-content-align$="-center"] [data-zappy-align-target],
+[data-zappy-content-align$="-center"] [data-zappy-align-target] > * {
+  text-align: center !important;
+}
+
+</style>
     <link rel="stylesheet" href="/styles.css">
     <script>window.ZAPPY_WEBSITE_ID = "3d640e37-8280-4135-ab06-13d4504ca129"; window.ZAPPY_API_BASE = "https://api.zappy5.com";</script>
+    <link rel="preload" as="image" href="/assets/ai-section-1780003063985-0-95211fc7.png" fetchpriority="high">
 
     <style id="zappy-widget-visibility">
       html[dir="rtl"] .whatsapp-float { right: 20px !important; left: auto !important; }
@@ -724,10 +1275,10 @@
 
   <nav class="navbar" dir="rtl">
   <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">
-    <svg class="hamburger-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <svg style="display:block !important" class="hamburger-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
       <path d="M3 12h18M3 6h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
     </svg>
-    <svg class="close-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" style="display: none;">
+    <svg class="close-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" style="display:none !important">
       <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
     </svg>
   </button>
@@ -741,7 +1292,7 @@
   <div class="nav-container">
     <div class="nav-right-group"><div class="nav-brand">
       <a href="/" class="logo-link">
-        <img src="/assets/logo-1780003820813-awlv7y.webp?v=1780003822689-gnht4m" alt="דני מאוני טכנאי מזגנים" class="logo">
+        <img src="/assets/logo-1780003820813-awlv7y.webp?v=1780003822689-gnht4m" alt="דני מאוני טכנאי מזגנים" class="logo" decoding="async" width="35" height="35">
       </a>
     </div><ul class="nav-menu" id="navMenu"><li><a href="/services">שירותים</a></li><li><a href="/about">אודות</a></li><li><a href="https://share.google/vMBnz3d3B1sjadZ6f" target="_blank" rel="noopener noreferrer">דירוג לקוחות בגוגל</a></li><li><a href="https://www.midrag.co.il/SpCard/Sp/83717?areaId=13&amp;serviceId=284&amp;isGeneric=true" target="_blank" rel="noopener noreferrer">דירוג לקוחות במידרג</a></li><li class="nav-cta-item-mobile"><a href="/contact">צור קשר</a></li><li><a href="/certified-technician-certificate" class="nav-link">תעודת טכנאי מוסמך</a></li></ul></div>
 
@@ -1260,7 +1811,7 @@
     <div class="hero-about-dm__image-wrap">
       <div class="hero-about-dm__image-ring" aria-hidden="true"></div>
       <div class="hero-about-dm__image-ring hero-about-dm__image-ring--outer" aria-hidden="true"></div>
-      <img alt="Headshot of a man with dark, spiky hair and some grey, a short beard, wearing a black t-shirt, serious expression." class="hero-about-dm__photo" src="/assets/ai-section-1780003063985-0-95211fc7.png" data-context="ai-generated-section" data-placeholder="Click to upload new image">
+      <img loading="eager" fetchpriority="high" alt="Headshot of a man with dark, spiky hair and some grey, a short beard, wearing a black t-shirt, serious expression." class="hero-about-dm__photo" src="/assets/ai-section-1780003063985-0-95211fc7.png" data-context="ai-generated-section" data-placeholder="Click to upload new image" decoding="async">
       <div class="hero-about-dm__image-badge" aria-label="מוסמך ומורשה">
         <span class="hero-about-dm__image-badge-icon">✔</span>
         <span>מוסמך ומורשה</span>
@@ -1294,7 +1845,7 @@
       <!-- Large card: Diagnostics -->
       <article class="index-services-card index-services-card--large" data-grid-item-index="0">
         <div class="index-services-card-image-wrap">
-          <img data-placeholder="index-services-image-1" data-context="Professional air conditioning technician Danny Mauni using diagnostic equipment to inspect and test a modern split AC unit mounted on a wall, close-up of hands with tools, cool blue tones, technical field work atmosphere" width="600" height="380" src="/assets/site-index-services-image-1.webp" alt="אבחון מקצועי של מזגן בשטח" data-element-type="image" data-element-id="img-1777059594559-5upkyt0pk" >
+          <img data-placeholder="index-services-image-1" data-context="Professional air conditioning technician Danny Mauni using diagnostic equipment to inspect and test a modern split AC unit mounted on a wall, close-up of hands with tools, cool blue tones, technical field work atmosphere" width="600" height="380" src="/assets/site-index-services-image-1.webp" alt="אבחון מקצועי של מזגן בשטח" data-element-type="image" data-element-id="img-1777059594559-5upkyt0pk" loading="lazy" decoding="async" fetchpriority="low">
           <div class="index-services-card-image-scrim" aria-hidden="true"></div>
         </div>
         <div class="index-services-card-body">
@@ -1323,7 +1874,7 @@
         <!-- Small card: Repair -->
         <article class="index-services-card index-services-card--small">
           <div class="index-services-card-image-wrap index-services-card-image-wrap--small">
-            <img data-placeholder="index-services-image-2" data-context="Skilled technician repairing the internal components of a split air conditioning unit, replacing parts, cool workshop lighting, professional tools laid out, teal and blue tones" width="400" height="220" src="/assets/site-index-services-image-2.webp" alt="תיקון מזגן והחזרת ביצועים מלאים" data-element-type="image" data-element-id="img-1777059594559-4b9j56eaw" >
+            <img data-placeholder="index-services-image-2" data-context="Skilled technician repairing the internal components of a split air conditioning unit, replacing parts, cool workshop lighting, professional tools laid out, teal and blue tones" width="400" height="220" src="/assets/site-index-services-image-2.webp" alt="תיקון מזגן והחזרת ביצועים מלאים" data-element-type="image" data-element-id="img-1777059594559-4b9j56eaw" loading="lazy" decoding="async" fetchpriority="low">
             <div class="index-services-card-image-scrim" aria-hidden="true"></div>
           </div>
           <div class="index-services-card-body">
@@ -1333,14 +1884,14 @@
               </svg>
             </div>
             <h3 class="index-services-card-title">תיקון והחזרת ביצועים</h3>
-            <p class="index-services-card-desc" >תיקון מלא של כל סוגי המזגנים — עיליים , מיני מרכזי ומסחרי. עבודה עם חלקים איכותיים ואחריות על כל תיקון.</p>
+            <p class="index-services-card-desc">תיקון מלא של כל סוגי המזגנים — עיליים , מיני מרכזי ומסחרי. עבודה עם חלקים איכותיים ואחריות על כל תיקון.</p>
           </div>
         </article>
 
         <!-- Small card: Maintenance -->
         <article class="index-services-card index-services-card--small">
           <div class="index-services-card-image-wrap index-services-card-image-wrap--small">
-            <img data-placeholder="index-services-image-3" data-context="Air conditioning maintenance service, technician cleaning AC filters and internal components with professional tools, fresh clean environment, cool blue tones, preventive maintenance scene" width="400" height="220" src="/assets/site-index-services-image-3.webp" alt="תחזוקה שוטפת ומניעת תקלות מזגן" data-element-type="image" data-element-id="img-1777059594560-vl94cxgjz" >
+            <img data-placeholder="index-services-image-3" data-context="Air conditioning maintenance service, technician cleaning AC filters and internal components with professional tools, fresh clean environment, cool blue tones, preventive maintenance scene" width="400" height="220" src="/assets/site-index-services-image-3.webp" alt="תחזוקה שוטפת ומניעת תקלות מזגן" data-element-type="image" data-element-id="img-1777059594560-vl94cxgjz" loading="lazy" decoding="async" fetchpriority="low">
             <div class="index-services-card-image-scrim" aria-hidden="true"></div>
           </div>
           <div class="index-services-card-body">
@@ -1504,7 +2055,7 @@
       <!-- Decorative image tile (END side peek) -->
       <aside class="index-stats-image-tile" aria-hidden="true">
         <div class="index-stats-image-wrap">
-          <img data-placeholder="index-stats-image-1" data-context="Senior HVAC technician Danny Mauni working on a commercial air conditioning unit, close-up shot showing hands-on technical work with professional tools, deep teal and industrial workshop lighting, editorial style photography that conveys expertise and mastery" width="340" height="560" src="/assets/site-index-stats-image-1.webp" alt="דני מאוני טכנאי מזגנים בכיר בעבודת שטח">
+          <img data-placeholder="index-stats-image-1" data-context="Senior HVAC technician Danny Mauni working on a commercial air conditioning unit, close-up shot showing hands-on technical work with professional tools, deep teal and industrial workshop lighting, editorial style photography that conveys expertise and mastery" width="340" height="560" src="/assets/site-index-stats-image-1.webp" alt="דני מאוני טכנאי מזגנים בכיר בעבודת שטח" loading="lazy" decoding="async" fetchpriority="low">
         </div>
         <div class="index-stats-image-overlay" aria-hidden="true"></div>
       </aside>
@@ -1524,115 +2075,11 @@
   </div>
 </section>
 
-<section class="index-testimonials-section" data-layout-spec="בית-testimonials" dir="rtl">
-  <!-- Blueprint corner marks decorative SVG -->
-  <svg class="index-testimonials-section__blueprint-tl" data-no-icon-edit="true" aria-hidden="true" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M0 60 L0 0 L60 0" stroke="rgba(15,118,110,0.18)" stroke-width="1.5" fill="none"></path><path d="M0 40 L20 40" stroke="rgba(15,118,110,0.12)" stroke-width="1"></path><path d="M20 0 L20 20" stroke="rgba(15,118,110,0.12)" stroke-width="1"></path></svg>
-  <svg class="index-testimonials-section__blueprint-tr" data-no-icon-edit="true" aria-hidden="true" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M60 60 L60 0 L0 0" stroke="rgba(15,118,110,0.18)" stroke-width="1.5" fill="none"></path><path d="M60 40 L40 40" stroke="rgba(15,118,110,0.12)" stroke-width="1"></path><path d="M40 0 L40 20" stroke="rgba(15,118,110,0.12)" stroke-width="1"></path></svg>
 
-  <div class="index-testimonials-section__container">
-    <!-- Section Header -->
-    <header class="index-testimonials-section__header">
-      <span class="index-testimonials-section__label">לקוחות ממליצים</span>
-      <h2 class="index-testimonials-section__title">מה אומרים עלינו הלקוחות</h2>
-      <p class="index-testimonials-section__subtitle">מאות לקוחות סמכו על דני מאוני — טכנאי מזגנים בכיר עם ניסיון מעשי אמיתי בשטח. הנה כמה מהם מספרים בעצמם.</p>
-      <div class="index-testimonials-section__title-rule" aria-hidden="true"></div>
-    </header>
 
-    <!-- Editorial Grid -->
-    <div class="index-testimonials-section__grid">
+<section class="zappy-block-section" data-zappy-block="1" data-zappy-block-id="blk_295cc2266448" data-zappy-block-title="ביקורות Google" data-zappy-block-html="PGRpdiBjbGFzcz0icmV2aWV3cyIgZGlyPSJydGwiPgogIDxkaXYgY2xhc3M9InJldmlld3MtaGVhZCI+CiAgICA8c3BhbiBjbGFzcz0icmV2aWV3cy1leWVicm93Ij7XkdeZ16fXldeo15XXqiDXkNee15nXqteZ15XXqjwvc3Bhbj4KICAgIDxoMiBjbGFzcz0icmV2aWV3cy10aXRsZSI+157XlCDXlNec16fXldeX15XXqiDXkNeV157XqNeZ150g16LXnNeZ16DXlTwvaDI+CiAgICA8ZGl2IGNsYXNzPSJyZXZpZXdzLXJhdGluZyI+CiAgICAgIDxzcGFuIGNsYXNzPSJyZXZpZXdzLXNjb3JlIj41LjA8L3NwYW4+CiAgICAgIDxzcGFuIGNsYXNzPSJyZXZpZXdzLXN0YXJzIiBhcmlhLWxhYmVsPSLXk9eZ16jXldeSIDUg157XqteV15ogNSI+4piF4piF4piF4piF4piFPC9zcGFuPgogICAgICA8c3BhbiBjbGFzcz0icmV2aWV3cy1iYXNlZCI+157XkdeV16HXoSDXotecIDY4INeR15nXp9eV16jXldeqINeRLUdvb2dsZTwvc3Bhbj4KICAgIDwvZGl2PgogICAgPGEgY2xhc3M9InJldmlld3MtYnRuIiBocmVmPSJodHRwczovL3d3dy5nb29nbGUuY29tL21hcHMvc2VhcmNoLz9hcGk9MSZxdWVyeT0lRDclOTMlRDclQTAlRDclOTkrJUQ3JTlFJUQ3JTkwJUQ3JTk1JUQ3JUEwJUQ3JTk5KyVENyU5OCVENyU5QiVENyVBMCVENyU5MCVENyU5OSslRDclOUUlRDclOTYlRDclOTIlRDclQTAlRDclOTklRDclOUQiIHRhcmdldD0iX2JsYW5rIiByZWw9Im5vb3BlbmVyIG5vcmVmZXJyZXIiPtec15vXnCDXlNeR15nXp9eV16jXldeqINeRLUdvb2dsZTwvYT4KICA8L2Rpdj4KCiAgPGRpdiBjbGFzcz0iY2Fyb3VzZWwiPgogICAgPGRpdiBjbGFzcz0iY2Fyb3VzZWwtdHJhY2siIGlkPSJ0cmFjayI+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojMEY3NjZFIj5BPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj5BbWl0IENvaGVuPC9kaXY+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10aW1lIj7XnNek16DXmSAzINep15HXldei15XXqjwvZGl2PgogICAgICAgICAgPC9kaXY+CiAgICAgICAgPC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LWNhcmQtc3RhcnMiPuKYheKYheKYheKYheKYhTwvZGl2PgogICAgICAgIDxwIGNsYXNzPSJyZXZpZXctdGV4dCI+157Xp9em15XXoteZLCDXnteh15HXmdeoINek16DXmdedLCDXkNee15nXnywg15TXkteZ16Ig15zXqten158g157XlteS158g157XqNeb15bXmSwg15DXmdeq16gg15DXqiDXlNeq16fXnNeUINeq15XXmiDXltee158g16fXpteoINeV16rXmden158g15HXnteX15nXqCDXlNeV15LXnzwvcD4KICAgICAgPC9hcnRpY2xlPgoKICAgICAgPGFydGljbGUgY2xhc3M9InJldmlldy1jYXJkIj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdG9wIj4KICAgICAgICAgIDxkaXYgY2xhc3M9ImF2YXRhciIgc3R5bGU9ImJhY2tncm91bmQ6I0Y5NzMxNiI+16Q8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPtek16DXmdeg15Qg157XqdeZ15c8L2Rpdj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRpbWUiPtec16TXoNeZIDMg16nXkdeV16LXldeqPC9kaXY+CiAgICAgICAgICA8L2Rpdj4KICAgICAgICA8L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctY2FyZC1zdGFycyI+4piF4piF4piF4piF4piFPC9kaXY+CiAgICAgICAgPHAgY2xhc3M9InJldmlldy10ZXh0Ij7Xk9eg15kg15DXk9eZ15Eg15XXnten16bXldei15kg157XkNeV15MuINeU15LXmdeiINeR15DXldeq15Ug15nXldedINep15TXqten16nXqNeq15kuINec15Ag15LXkdeUINeq16nXnNeV150g16LXnCDXkdeZ16fXldeoLiDXlNeS15XXnyDXldeU157Xl9eZ16gg16HXkdeZ16guPC9wPgogICAgICA8L2FydGljbGU+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojMEU3NDkwIj5TPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj5TaGFyb24gU2hhcnZpdDwvZGl2PgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+15zXpNeg15kg15fXldeT16k8L2Rpdj4KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4KICAgICAgICA8cCBjbGFzcz0icmV2aWV3LXRleHQiPteg16LXmdedINee15DXldeTLCDXnten16bXldei15ksINec15Ag157Xntem15nXkCDXqten15zXldeqLCDXnteX15nXqCDXodeR15nXqCwg15zXkCDXlNeZ15Qg15LXliDXkdee15bXktefLCDXntem15Ag15PXnNeZ16TXlCDXldeq15nXp9efLCDXpNeq16gg16rXp9ec15XXqiDXotecINeU15PXqNeaLCDXnteV157XnNelINeR15fXldedITwvcD4KICAgICAgPC9hcnRpY2xlPgoKICAgICAgPGFydGljbGUgY2xhc3M9InJldmlldy1jYXJkIj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdG9wIj4KICAgICAgICAgIDxkaXYgY2xhc3M9ImF2YXRhciIgc3R5bGU9ImJhY2tncm91bmQ6IzdDM0FFRCI+UzwvZGl2PgogICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW1ldGEiPgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbmFtZSI+U2hpciBCYXJhazwvZGl2PgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+15zXpNeg15kg15fXldeT16k8L2Rpdj4KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4KICAgICAgICA8cCBjbGFzcz0icmV2aWV3LXRleHQiPtep15nXqNeV16og15DXk9eZ15Eg157Xp9em15XXoteZINeV15bXqNeZ15YsINeq15XXk9eUINeo15HXlCE8L3A+CiAgICAgIDwvYXJ0aWNsZT4KCiAgICAgIDxhcnRpY2xlIGNsYXNzPSJyZXZpZXctY2FyZCI+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRvcCI+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOiNEQjI3NzciPtenPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj7Xp9ec16jXlCDXkNeV16TXmdeoPC9kaXY+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10aW1lIj7XnNek16DXmSDXl9eV15PXqTwvZGl2PgogICAgICAgICAgPC9kaXY+CiAgICAgICAgPC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LWNhcmQtc3RhcnMiPuKYheKYheKYheKYheKYhTwvZGl2PgogICAgICAgIDxwIGNsYXNzPSJyZXZpZXctdGV4dCI+16LXkdeV15PXlCDXmdek15QsINee16HXldeT16jXqiwg16DXp9eZ15QuINeZ15fXoSDXoNei15nXnSDXldeg15fXnteTLiDXntee15zXmdem15Qg15HXl9eV150hPC9wPgogICAgICA8L2FydGljbGU+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojMEY3NjZFIj5lPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj5ldGkgY29oZW48L2Rpdj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRpbWUiPtec16TXoNeZINeX15XXk9ep15nXmdedPC9kaXY+CiAgICAgICAgICA8L2Rpdj4KICAgICAgICA8L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctY2FyZC1zdGFycyI+4piF4piF4piF4piF4piFPC9kaXY+CiAgICAgICAgPHAgY2xhc3M9InJldmlldy10ZXh0Ij7Xnten16bXldei158sINeQ157XmdefLCDXkNeT15nXkSwg15fXldeV15nXlCDXnteq16fXoNeqINee16nXqNeR16jXkdeZ150g15DXl9eo15nXnSwg15TXodeR15nXqCwg16LXqdeUINei15HXldeT15Qg16DXlNeT16jXqiwg15XXnteX15nXqCDXodeR15nXqCDXldeU15LXldefPC9wPgogICAgICA8L2FydGljbGU+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojRjk3MzE2Ij5TPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj5TaGxvbW8gRGF2aWQ8L2Rpdj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRpbWUiPtec16TXoNeZINeX15XXk9ep15nXmdedPC9kaXY+CiAgICAgICAgICA8L2Rpdj4KICAgICAgICA8L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctY2FyZC1zdGFycyI+4piF4piF4piF4piF4piFPC9kaXY+CiAgICAgICAgPHAgY2xhc3M9InJldmlldy10ZXh0Ij7XlNeS15nXoiDXkdeW157XnyDXmNeZ16TXnCDXkdee15nXlteV15Ig15TXnteo15vXlteZINeR16bXldeo15Qg15nXodeV15PXmdeqINei15HXldeT15Qg16DXp9eZ15Qg15nXodeV15PXmdeqINeV157Xp9em15XXoteZ16osINee15XXntec16Ug157XkNeTPC9wPgogICAgICA8L2FydGljbGU+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojMEU3NDkwIj5BPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj5BZ2FtIFNoYXJvbjwvZGl2PgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+15zXpNeg15kg15fXldeT16nXmdeZ1508L2Rpdj4KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4KICAgICAgICA8cCBjbGFzcz0icmV2aWV3LXRleHQiPteT16DXmSDXqteV16rXlyEg15DXk9eZ15EsINep15nXqNeV16rXmSDXldee16fXpteV16LXmS4g16LXkdeTINeR16bXldeo15Qg16DXp9eZ15nXlCDXldee16HXldeT16jXqi4g157Xntec15nXpSE8L3A+CiAgICAgIDwvYXJ0aWNsZT4KCiAgICA8L2Rpdj4KICA8L2Rpdj4KCiAgPGRpdiBjbGFzcz0iY2Fyb3VzZWwtY29udHJvbHMiPgogICAgPGJ1dHRvbiBjbGFzcz0iYXJyb3ciIGlkPSJwcmV2IiBhcmlhLWxhYmVsPSLXlNen15XXk9edIj4mIzEwMDk1OzwvYnV0dG9uPgogICAgPGRpdiBjbGFzcz0iZG90cyIgaWQ9ImRvdHMiPjwvZGl2PgogICAgPGJ1dHRvbiBjbGFzcz0iYXJyb3ciIGlkPSJuZXh0IiBhcmlhLWxhYmVsPSLXlNeR15AiPiYjMTAwOTQ7PC9idXR0b24+CiAgPC9kaXY+CjwvZGl2Pg==" data-zappy-block-css="QGltcG9ydCB1cmwoJ2h0dHBzOi8vZm9udHMuZ29vZ2xlYXBpcy5jb20vY3NzMj9mYW1pbHk9SGVlYm86d2dodEA0MDA7NTAwOzYwMDs3MDA7ODAwJmRpc3BsYXk9c3dhcCcpOwoKKiB7IGJveC1zaXppbmc6IGJvcmRlci1ib3g7IH0KCi5yZXZpZXdzIHsKICBmb250LWZhbWlseTogJ0hlZWJvJywgc2Fucy1zZXJpZjsKICBkaXJlY3Rpb246IHJ0bDsKICBwYWRkaW5nOiA3MnB4IDI0cHggODBweDsKICBiYWNrZ3JvdW5kOiBsaW5lYXItZ3JhZGllbnQoMTgwZGVnLCAjRUFGM0Y4IDAlLCAjRTlGNEY3IDEwMCUpOwogIGNvbG9yOiAjMzM0MTU1OwogIG92ZXJmbG93OiBoaWRkZW47Cn0KCi5yZXZpZXdzLWhlYWQgewogIG1heC13aWR0aDogMTEwMHB4OwogIG1hcmdpbjogMCBhdXRvIDQwcHg7CiAgdGV4dC1hbGlnbjogY2VudGVyOwp9CgoucmV2aWV3cy1leWVicm93IHsKICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7CiAgZm9udC1zaXplOiAxNHB4OwogIGZvbnQtd2VpZ2h0OiA3MDA7CiAgbGV0dGVyLXNwYWNpbmc6IDFweDsKICBjb2xvcjogIzBGNzY2RTsKICBtYXJnaW4tYm90dG9tOiAxMnB4Owp9CgoucmV2aWV3cy10aXRsZSB7CiAgZm9udC1zaXplOiAzNnB4OwogIGZvbnQtd2VpZ2h0OiA4MDA7CiAgbWFyZ2luOiAwIDAgMjBweDsKICBjb2xvcjogIzBGMkUyQjsKfQoKLnJldmlld3MtcmF0aW5nIHsKICBkaXNwbGF5OiBmbGV4OwogIGFsaWduLWl0ZW1zOiBjZW50ZXI7CiAganVzdGlmeS1jb250ZW50OiBjZW50ZXI7CiAgZ2FwOiAxMnB4OwogIGZsZXgtd3JhcDogd3JhcDsKICBtYXJnaW4tYm90dG9tOiAyNHB4Owp9CgoucmV2aWV3cy1zY29yZSB7CiAgZm9udC1zaXplOiAyNnB4OwogIGZvbnQtd2VpZ2h0OiA4MDA7CiAgY29sb3I6ICMwRjc2NkU7Cn0KCi5yZXZpZXdzLXN0YXJzIHsKICBjb2xvcjogI0Y5QjIwRjsKICBmb250LXNpemU6IDI0cHg7CiAgbGV0dGVyLXNwYWNpbmc6IDJweDsKICBsaW5lLWhlaWdodDogMTsKfQoKLnJldmlld3MtYmFzZWQgewogIGZvbnQtc2l6ZTogMTVweDsKICBjb2xvcjogIzY0NzQ4QjsKfQoKLnJldmlld3MtYnRuIHsKICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7CiAgYmFja2dyb3VuZDogIzBGNzY2RTsKICBjb2xvcjogI2ZmZjsKICBwYWRkaW5nOiAxNHB4IDMwcHg7CiAgYm9yZGVyLXJhZGl1czogOHB4OwogIGZvbnQtd2VpZ2h0OiA3MDA7CiAgZm9udC1zaXplOiAxNnB4OwogIHRleHQtZGVjb3JhdGlvbjogbm9uZTsKICBib3gtc2hhZG93OiAwIDEwcHggMjRweCByZ2JhKDE1LDExOCwxMTAsMC4yNSk7CiAgdHJhbnNpdGlvbjogdHJhbnNmb3JtIC4ycyBlYXNlLCBiYWNrZ3JvdW5kIC4ycyBlYXNlOwp9CgoucmV2aWV3cy1idG46aG92ZXIgewogIGJhY2tncm91bmQ6ICMwQzVGNTk7CiAgdHJhbnNmb3JtOiB0cmFuc2xhdGVZKC0ycHgpOwp9CgouY2Fyb3VzZWwgewogIG1heC13aWR0aDogMTEwMHB4OwogIG1hcmdpbjogMCBhdXRvOwogIHBvc2l0aW9uOiByZWxhdGl2ZTsKfQoKLmNhcm91c2VsLXRyYWNrIHsKICBkaXNwbGF5OiBmbGV4OwogIGdhcDogMjJweDsKICBvdmVyZmxvdy14OiBhdXRvOwogIHNjcm9sbC1zbmFwLXR5cGU6IHggbWFuZGF0b3J5OwogIHNjcm9sbC1iZWhhdmlvcjogc21vb3RoOwogIC13ZWJraXQtb3ZlcmZsb3ctc2Nyb2xsaW5nOiB0b3VjaDsKICBwYWRkaW5nLWJvdHRvbTogOHB4OwogIGN1cnNvcjogZ3JhYjsKfQoKLmNhcm91c2VsLXRyYWNrOjotd2Via2l0LXNjcm9sbGJhciB7IGRpc3BsYXk6IG5vbmU7IH0KLmNhcm91c2VsLXRyYWNrIHsgc2Nyb2xsYmFyLXdpZHRoOiBub25lOyB9CgoucmV2aWV3LWNhcmQgewogIGZsZXg6IDAgMCBjYWxjKCgxMDAlIC0gNDRweCkgLyAzKTsKICBzY3JvbGwtc25hcC1hbGlnbjogc3RhcnQ7CiAgYmFja2dyb3VuZDogI2ZmZmZmZjsKICBib3JkZXI6IDFweCBzb2xpZCAjQ0ZFM0U4OwogIGJvcmRlci1yYWRpdXM6IDE0cHg7CiAgcGFkZGluZzogMjZweDsKICBib3gtc2hhZG93OiAwIDEwcHggMjRweCByZ2JhKDE5LDQ0LDc0LDAuMTApOwogIGRpc3BsYXk6IGZsZXg7CiAgZmxleC1kaXJlY3Rpb246IGNvbHVtbjsKICBnYXA6IDE0cHg7CiAgbWluLWhlaWdodDogMjYwcHg7Cn0KCi5yZXZpZXctdG9wIHsKICBkaXNwbGF5OiBmbGV4OwogIGFsaWduLWl0ZW1zOiBjZW50ZXI7CiAgZ2FwOiAxNHB4Owp9CgouYXZhdGFyIHsKICB3aWR0aDogNDhweDsKICBoZWlnaHQ6IDQ4cHg7CiAgYm9yZGVyLXJhZGl1czogNTAlOwogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBqdXN0aWZ5LWNvbnRlbnQ6IGNlbnRlcjsKICBmb250LXdlaWdodDogODAwOwogIGZvbnQtc2l6ZTogMjBweDsKICBjb2xvcjogI2ZmZjsKICBmbGV4LXNocmluazogMDsKfQoKLnJldmlldy1tZXRhIHsgZGlzcGxheTogZmxleDsgZmxleC1kaXJlY3Rpb246IGNvbHVtbjsgZ2FwOiA0cHg7IH0KCi5yZXZpZXctbmFtZSB7CiAgZm9udC13ZWlnaHQ6IDcwMDsKICBmb250LXNpemU6IDE3cHg7CiAgY29sb3I6ICMwRjJFMkI7Cn0KCi5yZXZpZXctdGltZSB7CiAgZm9udC1zaXplOiAxM3B4OwogIGNvbG9yOiAjNjQ3NDhCOwp9CgoucmV2aWV3LWNhcmQtc3RhcnMgewogIGNvbG9yOiAjRjlCMjBGOwogIGZvbnQtc2l6ZTogMTZweDsKICBsZXR0ZXItc3BhY2luZzogMXB4OwogIGxpbmUtaGVpZ2h0OiAxOwp9CgoucmV2aWV3LXRleHQgewogIGZvbnQtc2l6ZTogMTVweDsKICBsaW5lLWhlaWdodDogMS42NTsKICBjb2xvcjogIzMzNDE1NTsKICBtYXJnaW46IDA7CiAgZmxleC1ncm93OiAxOwp9CgouY2Fyb3VzZWwtY29udHJvbHMgewogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBqdXN0aWZ5LWNvbnRlbnQ6IGNlbnRlcjsKICBnYXA6IDIwcHg7CiAgbWFyZ2luLXRvcDogMjhweDsKfQoKLmFycm93IHsKICB3aWR0aDogNDRweDsKICBoZWlnaHQ6IDQ0cHg7CiAgYm9yZGVyLXJhZGl1czogNTAlOwogIGJvcmRlcjogMXB4IHNvbGlkICNDRkUzRTg7CiAgYmFja2dyb3VuZDogI2ZmZjsKICBjb2xvcjogIzBGNzY2RTsKICBmb250LXNpemU6IDE4cHg7CiAgY3Vyc29yOiBwb2ludGVyOwogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBqdXN0aWZ5LWNvbnRlbnQ6IGNlbnRlcjsKICB0cmFuc2l0aW9uOiBiYWNrZ3JvdW5kIC4ycyBlYXNlLCBjb2xvciAuMnMgZWFzZSwgYm9yZGVyLWNvbG9yIC4ycyBlYXNlOwp9CgouYXJyb3c6aG92ZXIgewogIGJhY2tncm91bmQ6ICMwRjc2NkU7CiAgY29sb3I6ICNmZmY7CiAgYm9yZGVyLWNvbG9yOiAjMEY3NjZFOwp9CgouZG90cyB7CiAgZGlzcGxheTogZmxleDsKICBnYXA6IDhweDsKfQoKLmRvdCB7CiAgd2lkdGg6IDlweDsKICBoZWlnaHQ6IDlweDsKICBib3JkZXItcmFkaXVzOiA1MCU7CiAgYmFja2dyb3VuZDogI0NGRTNFODsKICBib3JkZXI6IG5vbmU7CiAgY3Vyc29yOiBwb2ludGVyOwogIHBhZGRpbmc6IDA7CiAgdHJhbnNpdGlvbjogYmFja2dyb3VuZCAuMnMgZWFzZSwgdHJhbnNmb3JtIC4ycyBlYXNlOwp9CgouZG90LmFjdGl2ZSB7CiAgYmFja2dyb3VuZDogIzBGNzY2RTsKICB0cmFuc2Zvcm06IHNjYWxlKDEuNCk7Cn0KCkBtZWRpYSAobWF4LXdpZHRoOiA3NjhweCkgewogIC5yZXZpZXdzIHsgcGFkZGluZzogNDhweCAxNnB4IDYwcHg7IH0KICAucmV2aWV3cy10aXRsZSB7IGZvbnQtc2l6ZTogMjdweDsgfQogIC5yZXZpZXctY2FyZCB7IGZsZXg6IDAgMCAxMDAlOyB9Cn0=" data-zappy-block-js="KGZ1bmN0aW9uICgpIHsKICB2YXIgcmV2aWV3cyA9IFsKICAgIHsgbmFtZTogJ0FtaXQgQ29oZW4nLCB0aW1lOiAn15zXpNeg15kgMyDXqdeR15XXoteV16onLCB0ZXh0OiAn157Xp9em15XXoteZLCDXnteh15HXmdeoINek16DXmdedLCDXkNee15nXnywg15TXkteZ16Ig15zXqten158g157XlteS158g157XqNeb15bXmSwg15DXmdeq16gg15DXqiDXlNeq16fXnNeUINeq15XXmiDXltee158g16fXpteoINeV16rXmden158g15HXnteX15nXqCDXlNeV15LXnycsIGNvbG9yOiAnIzBGNzY2RScgfSwKICAgIHsgbmFtZTogJ9ek16DXmdeg15Qg157XqdeZ15cnLCB0aW1lOiAn15zXpNeg15kgMyDXqdeR15XXoteV16onLCB0ZXh0OiAn15PXoNeZINeQ15PXmdeRINeV157Xp9em15XXoteZINee15DXldeTLiDXlNeS15nXoiDXkdeQ15XXqteVINeZ15XXnSDXqdeU16rXp9ep16jXqteZLiDXnNeQINeS15HXlCDXqtep15zXldedINei15wg15HXmden15XXqC4g15TXkteV158g15XXlNee15fXmdeoINeh15HXmdeoLicsIGNvbG9yOiAnI0Y5NzMxNicgfSwKICAgIHsgbmFtZTogJ1NoYXJvbiBTaGFydml0JywgdGltZTogJ9ec16TXoNeZINeX15XXk9epJywgdGV4dDogJ9eg16LXmdedINee15DXldeTLCDXnten16bXldei15ksINec15Ag157Xntem15nXkCDXqten15zXldeqLCDXnteX15nXqCDXodeR15nXqCwg15zXkCDXlNeZ15Qg15LXliDXkdee15bXktefLCDXntem15Ag15PXnNeZ16TXlCDXldeq15nXp9efLCDXpNeq16gg16rXp9ec15XXqiDXotecINeU15PXqNeaLCDXnteV157XnNelINeR15fXldedIScsIGNvbG9yOiAnIzBFNzQ5MCcgfSwKICAgIHsgbmFtZTogJ1NoaXIgQmFyYWsnLCB0aW1lOiAn15zXpNeg15kg15fXldeT16knLCB0ZXh0OiAn16nXmdeo15XXqiDXkNeT15nXkSDXnten16bXldei15kg15XXlteo15nXliwg16rXldeT15Qg16jXkdeUIScsIGNvbG9yOiAnIzdDM0FFRCcgfSwKICAgIHsgbmFtZTogJ9en15zXqNeUINeQ15XXpNeZ16gnLCB0aW1lOiAn15zXpNeg15kg15fXldeT16knLCB0ZXh0OiAn16LXkdeV15PXlCDXmdek15QsINee16HXldeT16jXqiwg16DXp9eZ15QuINeZ15fXoSDXoNei15nXnSDXldeg15fXnteTLiDXntee15zXmdem15Qg15HXl9eV150hJywgY29sb3I6ICcjREIyNzc3JyB9LAogICAgeyBuYW1lOiAnZXRpIGNvaGVuJywgdGltZTogJ9ec16TXoNeZINeX15XXk9ep15nXmdedJywgdGV4dDogJ9ee16fXpteV16LXnywg15DXnteZ158sINeQ15PXmdeRLCDXl9eV15XXmdeUINee16rXp9eg16og157Xqdeo15HXqNeR15nXnSDXkNeX16jXmdedLCDXlNeh15HXmdeoLCDXotep15Qg16LXkdeV15PXlCDXoNeU15PXqNeqLCDXldee15fXmdeoINeh15HXmdeoINeV15TXkteV158nLCBjb2xvcjogJyMwRjc2NkUnIH0sCiAgICB7IG5hbWU6ICdTaGxvbW8gRGF2aWQnLCB0aW1lOiAn15zXpNeg15kg15fXldeT16nXmdeZ150nLCB0ZXh0OiAn15TXkteZ16Ig15HXltee158g15jXmdek15wg15HXnteZ15bXldeSINeU157XqNeb15bXmSDXkdem15XXqNeUINeZ16HXldeT15nXqiDXoteR15XXk9eUINeg16fXmdeUINeZ16HXldeT15nXqiDXldee16fXpteV16LXmdeqLCDXnteV157XnNelINee15DXkycsIGNvbG9yOiAnI0Y5NzMxNicgfSwKICAgIHsgbmFtZTogJ0FnYW0gU2hhcm9uJywgdGltZTogJ9ec16TXoNeZINeX15XXk9ep15nXmdedJywgdGV4dDogJ9eT16DXmSDXqteV16rXlyEg15DXk9eZ15EsINep15nXqNeV16rXmSDXldee16fXpteV16LXmS4g16LXkdeTINeR16bXldeo15Qg16DXp9eZ15nXlCDXldee16HXldeT16jXqi4g157Xntec15nXpSEnLCBjb2xvcjogJyMwRTc0OTAnIH0KICBdOwoKICB2YXIgdHJhY2sgPSBkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgndHJhY2snKTsKICB2YXIgZG90c0VsID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ2RvdHMnKTsKICB2YXIgcHJldkJ0biA9IGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdwcmV2Jyk7CiAgdmFyIG5leHRCdG4gPSBkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgnbmV4dCcpOwoKICBmdW5jdGlvbiBpbml0aWFsKG5hbWUpIHsKICAgIHZhciBjaCA9IG5hbWUudHJpbSgpLmNoYXJBdCgwKTsKICAgIHJldHVybiBjaC50b1VwcGVyQ2FzZSgpOwogIH0KCiAgcmV2aWV3cy5mb3JFYWNoKGZ1bmN0aW9uIChyKSB7CiAgICB2YXIgY2FyZCA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2FydGljbGUnKTsKICAgIGNhcmQuY2xhc3NOYW1lID0gJ3Jldmlldy1jYXJkJzsKICAgIGNhcmQuaW5uZXJIVE1MID0KICAgICAgJzxkaXYgY2xhc3M9InJldmlldy10b3AiPicgKwogICAgICAgICc8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOicgKyByLmNvbG9yICsgJyI+JyArIGluaXRpYWwoci5uYW1lKSArICc8L2Rpdj4nICsKICAgICAgICAnPGRpdiBjbGFzcz0icmV2aWV3LW1ldGEiPicgKwogICAgICAgICAgJzxkaXYgY2xhc3M9InJldmlldy1uYW1lIj4nICsgci5uYW1lICsgJzwvZGl2PicgKwogICAgICAgICAgJzxkaXYgY2xhc3M9InJldmlldy10aW1lIj4nICsgci50aW1lICsgJzwvZGl2PicgKwogICAgICAgICc8L2Rpdj4nICsKICAgICAgJzwvZGl2PicgKwogICAgICAnPGRpdiBjbGFzcz0icmV2aWV3LWNhcmQtc3RhcnMiPuKYheKYheKYheKYheKYhTwvZGl2PicgKwogICAgICAnPHAgY2xhc3M9InJldmlldy10ZXh0Ij4nICsgci50ZXh0ICsgJzwvcD4nOwogICAgdHJhY2suYXBwZW5kQ2hpbGQoY2FyZCk7CgogICAgdmFyIGRvdCA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2J1dHRvbicpOwogICAgZG90LmNsYXNzTmFtZSA9ICdkb3QnOwogICAgZG90LnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsIHIubmFtZSk7CiAgICBkb3QuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCBmdW5jdGlvbiAoKSB7CiAgICAgIGNhcmQuc2Nyb2xsSW50b1ZpZXcoeyBiZWhhdmlvcjogJ3Ntb290aCcsIGlubGluZTogJ3N0YXJ0JywgYmxvY2s6ICduZWFyZXN0JyB9KTsKICAgIH0pOwogICAgZG90c0VsLmFwcGVuZENoaWxkKGRvdCk7CiAgfSk7CgogIHZhciBjYXJkcyA9IEFycmF5LnByb3RvdHlwZS5zbGljZS5jYWxsKHRyYWNrLmNoaWxkcmVuKTsKICB2YXIgZG90cyA9IEFycmF5LnByb3RvdHlwZS5zbGljZS5jYWxsKGRvdHNFbC5jaGlsZHJlbik7CiAgdmFyIGN1cnJlbnQgPSAwOwoKICBmdW5jdGlvbiB1cGRhdGVEb3RzKCkgewogICAgdmFyIGNlbnRlciA9IHRyYWNrLnNjcm9sbExlZnQgKyB0cmFjay5jbGllbnRXaWR0aCAvIDI7CiAgICB2YXIgYmVzdCA9IDAsIGJlc3REaXN0ID0gSW5maW5pdHk7CiAgICBjYXJkcy5mb3JFYWNoKGZ1bmN0aW9uIChjLCBpKSB7CiAgICAgIHZhciBtaWQgPSBjLm9mZnNldExlZnQgKyBjLm9mZnNldFdpZHRoIC8gMjsKICAgICAgdmFyIGQgPSBNYXRoLmFicyhtaWQgLSBjZW50ZXIpOwogICAgICBpZiAoZCA8IGJlc3REaXN0KSB7IGJlc3REaXN0ID0gZDsgYmVzdCA9IGk7IH0KICAgIH0pOwogICAgY3VycmVudCA9IGJlc3Q7CiAgICBkb3RzLmZvckVhY2goZnVuY3Rpb24gKGQsIGkpIHsKICAgICAgZC5jbGFzc0xpc3QudG9nZ2xlKCdhY3RpdmUnLCBpID09PSBjdXJyZW50KTsKICAgIH0pOwogIH0KCiAgZnVuY3Rpb24gZ28oZGlyKSB7CiAgICB2YXIgbmV4dCA9IGN1cnJlbnQgKyBkaXI7CiAgICBpZiAobmV4dCA8IDApIG5leHQgPSAwOwogICAgaWYgKG5leHQgPiBjYXJkcy5sZW5ndGggLSAxKSBuZXh0ID0gY2FyZHMubGVuZ3RoIC0gMTsKICAgIGNhcmRzW25leHRdLnNjcm9sbEludG9WaWV3KHsgYmVoYXZpb3I6ICdzbW9vdGgnLCBpbmxpbmU6ICdzdGFydCcsIGJsb2NrOiAnbmVhcmVzdCcgfSk7CiAgfQoKICBwcmV2QnRuLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywgZnVuY3Rpb24gKCkgeyBnbygtMSk7IH0pOwogIG5leHRCdG4uYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCBmdW5jdGlvbiAoKSB7IGdvKDEpOyB9KTsKCiAgdHJhY2suYWRkRXZlbnRMaXN0ZW5lcignc2Nyb2xsJywgdXBkYXRlRG90cywgeyBwYXNzaXZlOiB0cnVlIH0pOwoKICB2YXIgc3RhcnRYID0gMCwgZGVsdGFYID0gMCwgdHJhY2tpbmcgPSBmYWxzZTsKICB0cmFjay5hZGRFdmVudExpc3RlbmVyKCd0b3VjaHN0YXJ0JywgZnVuY3Rpb24gKGUpIHsKICAgIHN0YXJ0WCA9IGUudG91Y2hlc1swXS5jbGllbnRYOwogICAgdHJhY2tpbmcgPSB0cnVlOwogIH0sIHsgcGFzc2l2ZTogdHJ1ZSB9KTsKICB0cmFjay5hZGRFdmVudExpc3RlbmVyKCd0b3VjaG1vdmUnLCBmdW5jdGlvbiAoZSkgewogICAgaWYgKCF0cmFja2luZykgcmV0dXJuOwogICAgZGVsdGFYID0gZS50b3VjaGVzWzBdLmNsaWVudFggLSBzdGFydFg7CiAgfSwgeyBwYXNzaXZlOiB0cnVlIH0pOwogIHRyYWNrLmFkZEV2ZW50TGlzdGVuZXIoJ3RvdWNoZW5kJywgZnVuY3Rpb24gKCkgewogICAgaWYgKCF0cmFja2luZykgcmV0dXJuOwogICAgdHJhY2tpbmcgPSBmYWxzZTsKICAgIGlmIChNYXRoLmFicyhkZWx0YVgpID4gNDApIHsKICAgICAgLy8gUlRMOiBzd2lwZSByaWdodCAocG9zaXRpdmUpID0gcHJldmlvdXMsIHN3aXBlIGxlZnQgKG5lZ2F0aXZlKSA9IG5leHQKICAgICAgaWYgKGRlbHRhWCA+IDApIHsgZ28oLTEpOyB9IGVsc2UgeyBnbygxKTsgfQogICAgfQogICAgZGVsdGFYID0gMDsKICB9KTsKCiAgdXBkYXRlRG90cygpOwp9KSgpOw==" data-zappy-block-doc="PCFET0NUWVBFIGh0bWw+CjxodG1sPgo8aGVhZD4KPG1ldGEgY2hhcnNldD0idXRmLTgiPgo8bWV0YSBodHRwLWVxdWl2PSJDb250ZW50LVNlY3VyaXR5LVBvbGljeSIgY29udGVudD0iZGVmYXVsdC1zcmMgJ25vbmUnOyBpbWctc3JjIGh0dHBzOiBkYXRhOiBibG9iOjsgbWVkaWEtc3JjIGh0dHBzOiBkYXRhOiBibG9iOjsgc3R5bGUtc3JjICd1bnNhZmUtaW5saW5lJyBodHRwczovL2ZvbnRzLmdvb2dsZWFwaXMuY29tIGh0dHBzOi8vZm9udHMuYnVubnkubmV0OyBmb250LXNyYyBodHRwczogZGF0YTo7IHNjcmlwdC1zcmMgJ3Vuc2FmZS1pbmxpbmUnOyBjb25uZWN0LXNyYyAnbm9uZSc7IGZyYW1lLXNyYyAnbm9uZSc7IGNoaWxkLXNyYyAnbm9uZSc7IG9iamVjdC1zcmMgJ25vbmUnOyBiYXNlLXVyaSAnbm9uZSc7IGZvcm0tYWN0aW9uICdub25lJyI+CjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1kZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MSI+Cjx0aXRsZT7XkdeZ16fXldeo15XXqiBHb29nbGU8L3RpdGxlPgo8c3R5bGU+aHRtbCxib2R5e21hcmdpbjowO3BhZGRpbmc6MDtiYWNrZ3JvdW5kOnRyYW5zcGFyZW50O30jemFwcHktYmxvY2stcm9vdHtkaXNwbGF5OmZsb3ctcm9vdDt9Ym9keXtmb250LWZhbWlseTppbmhlcml0O31AaW1wb3J0IHVybCgnaHR0cHM6Ly9mb250cy5nb29nbGVhcGlzLmNvbS9jc3MyP2ZhbWlseT1IZWVibzp3Z2h0QDQwMDs1MDA7NjAwOzcwMDs4MDAmZGlzcGxheT1zd2FwJyk7CgoqIHsgYm94LXNpemluZzogYm9yZGVyLWJveDsgfQoKLnJldmlld3MgewogIGZvbnQtZmFtaWx5OiAnSGVlYm8nLCBzYW5zLXNlcmlmOwogIGRpcmVjdGlvbjogcnRsOwogIHBhZGRpbmc6IDcycHggMjRweCA4MHB4OwogIGJhY2tncm91bmQ6IGxpbmVhci1ncmFkaWVudCgxODBkZWcsICNFQUYzRjggMCUsICNFOUY0RjcgMTAwJSk7CiAgY29sb3I6ICMzMzQxNTU7CiAgb3ZlcmZsb3c6IGhpZGRlbjsKfQoKLnJldmlld3MtaGVhZCB7CiAgbWF4LXdpZHRoOiAxMTAwcHg7CiAgbWFyZ2luOiAwIGF1dG8gNDBweDsKICB0ZXh0LWFsaWduOiBjZW50ZXI7Cn0KCi5yZXZpZXdzLWV5ZWJyb3cgewogIGRpc3BsYXk6IGlubGluZS1ibG9jazsKICBmb250LXNpemU6IDE0cHg7CiAgZm9udC13ZWlnaHQ6IDcwMDsKICBsZXR0ZXItc3BhY2luZzogMXB4OwogIGNvbG9yOiAjMEY3NjZFOwogIG1hcmdpbi1ib3R0b206IDEycHg7Cn0KCi5yZXZpZXdzLXRpdGxlIHsKICBmb250LXNpemU6IDM2cHg7CiAgZm9udC13ZWlnaHQ6IDgwMDsKICBtYXJnaW46IDAgMCAyMHB4OwogIGNvbG9yOiAjMEYyRTJCOwp9CgoucmV2aWV3cy1yYXRpbmcgewogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBqdXN0aWZ5LWNvbnRlbnQ6IGNlbnRlcjsKICBnYXA6IDEycHg7CiAgZmxleC13cmFwOiB3cmFwOwogIG1hcmdpbi1ib3R0b206IDI0cHg7Cn0KCi5yZXZpZXdzLXNjb3JlIHsKICBmb250LXNpemU6IDI2cHg7CiAgZm9udC13ZWlnaHQ6IDgwMDsKICBjb2xvcjogIzBGNzY2RTsKfQoKLnJldmlld3Mtc3RhcnMgewogIGNvbG9yOiAjRjlCMjBGOwogIGZvbnQtc2l6ZTogMjRweDsKICBsZXR0ZXItc3BhY2luZzogMnB4OwogIGxpbmUtaGVpZ2h0OiAxOwp9CgoucmV2aWV3cy1iYXNlZCB7CiAgZm9udC1zaXplOiAxNXB4OwogIGNvbG9yOiAjNjQ3NDhCOwp9CgoucmV2aWV3cy1idG4gewogIGRpc3BsYXk6IGlubGluZS1ibG9jazsKICBiYWNrZ3JvdW5kOiAjMEY3NjZFOwogIGNvbG9yOiAjZmZmOwogIHBhZGRpbmc6IDE0cHggMzBweDsKICBib3JkZXItcmFkaXVzOiA4cHg7CiAgZm9udC13ZWlnaHQ6IDcwMDsKICBmb250LXNpemU6IDE2cHg7CiAgdGV4dC1kZWNvcmF0aW9uOiBub25lOwogIGJveC1zaGFkb3c6IDAgMTBweCAyNHB4IHJnYmEoMTUsMTE4LDExMCwwLjI1KTsKICB0cmFuc2l0aW9uOiB0cmFuc2Zvcm0gLjJzIGVhc2UsIGJhY2tncm91bmQgLjJzIGVhc2U7Cn0KCi5yZXZpZXdzLWJ0bjpob3ZlciB7CiAgYmFja2dyb3VuZDogIzBDNUY1OTsKICB0cmFuc2Zvcm06IHRyYW5zbGF0ZVkoLTJweCk7Cn0KCi5jYXJvdXNlbCB7CiAgbWF4LXdpZHRoOiAxMTAwcHg7CiAgbWFyZ2luOiAwIGF1dG87CiAgcG9zaXRpb246IHJlbGF0aXZlOwp9CgouY2Fyb3VzZWwtdHJhY2sgewogIGRpc3BsYXk6IGZsZXg7CiAgZ2FwOiAyMnB4OwogIG92ZXJmbG93LXg6IGF1dG87CiAgc2Nyb2xsLXNuYXAtdHlwZTogeCBtYW5kYXRvcnk7CiAgc2Nyb2xsLWJlaGF2aW9yOiBzbW9vdGg7CiAgLXdlYmtpdC1vdmVyZmxvdy1zY3JvbGxpbmc6IHRvdWNoOwogIHBhZGRpbmctYm90dG9tOiA4cHg7CiAgY3Vyc29yOiBncmFiOwp9CgouY2Fyb3VzZWwtdHJhY2s6Oi13ZWJraXQtc2Nyb2xsYmFyIHsgZGlzcGxheTogbm9uZTsgfQouY2Fyb3VzZWwtdHJhY2sgeyBzY3JvbGxiYXItd2lkdGg6IG5vbmU7IH0KCi5yZXZpZXctY2FyZCB7CiAgZmxleDogMCAwIGNhbGMoKDEwMCUgLSA0NHB4KSAvIDMpOwogIHNjcm9sbC1zbmFwLWFsaWduOiBzdGFydDsKICBiYWNrZ3JvdW5kOiAjZmZmZmZmOwogIGJvcmRlcjogMXB4IHNvbGlkICNDRkUzRTg7CiAgYm9yZGVyLXJhZGl1czogMTRweDsKICBwYWRkaW5nOiAyNnB4OwogIGJveC1zaGFkb3c6IDAgMTBweCAyNHB4IHJnYmEoMTksNDQsNzQsMC4xMCk7CiAgZGlzcGxheTogZmxleDsKICBmbGV4LWRpcmVjdGlvbjogY29sdW1uOwogIGdhcDogMTRweDsKICBtaW4taGVpZ2h0OiAyNjBweDsKfQoKLnJldmlldy10b3AgewogIGRpc3BsYXk6IGZsZXg7CiAgYWxpZ24taXRlbXM6IGNlbnRlcjsKICBnYXA6IDE0cHg7Cn0KCi5hdmF0YXIgewogIHdpZHRoOiA0OHB4OwogIGhlaWdodDogNDhweDsKICBib3JkZXItcmFkaXVzOiA1MCU7CiAgZGlzcGxheTogZmxleDsKICBhbGlnbi1pdGVtczogY2VudGVyOwogIGp1c3RpZnktY29udGVudDogY2VudGVyOwogIGZvbnQtd2VpZ2h0OiA4MDA7CiAgZm9udC1zaXplOiAyMHB4OwogIGNvbG9yOiAjZmZmOwogIGZsZXgtc2hyaW5rOiAwOwp9CgoucmV2aWV3LW1ldGEgeyBkaXNwbGF5OiBmbGV4OyBmbGV4LWRpcmVjdGlvbjogY29sdW1uOyBnYXA6IDRweDsgfQoKLnJldmlldy1uYW1lIHsKICBmb250LXdlaWdodDogNzAwOwogIGZvbnQtc2l6ZTogMTdweDsKICBjb2xvcjogIzBGMkUyQjsKfQoKLnJldmlldy10aW1lIHsKICBmb250LXNpemU6IDEzcHg7CiAgY29sb3I6ICM2NDc0OEI7Cn0KCi5yZXZpZXctY2FyZC1zdGFycyB7CiAgY29sb3I6ICNGOUIyMEY7CiAgZm9udC1zaXplOiAxNnB4OwogIGxldHRlci1zcGFjaW5nOiAxcHg7CiAgbGluZS1oZWlnaHQ6IDE7Cn0KCi5yZXZpZXctdGV4dCB7CiAgZm9udC1zaXplOiAxNXB4OwogIGxpbmUtaGVpZ2h0OiAxLjY1OwogIGNvbG9yOiAjMzM0MTU1OwogIG1hcmdpbjogMDsKICBmbGV4LWdyb3c6IDE7Cn0KCi5jYXJvdXNlbC1jb250cm9scyB7CiAgZGlzcGxheTogZmxleDsKICBhbGlnbi1pdGVtczogY2VudGVyOwogIGp1c3RpZnktY29udGVudDogY2VudGVyOwogIGdhcDogMjBweDsKICBtYXJnaW4tdG9wOiAyOHB4Owp9CgouYXJyb3cgewogIHdpZHRoOiA0NHB4OwogIGhlaWdodDogNDRweDsKICBib3JkZXItcmFkaXVzOiA1MCU7CiAgYm9yZGVyOiAxcHggc29saWQgI0NGRTNFODsKICBiYWNrZ3JvdW5kOiAjZmZmOwogIGNvbG9yOiAjMEY3NjZFOwogIGZvbnQtc2l6ZTogMThweDsKICBjdXJzb3I6IHBvaW50ZXI7CiAgZGlzcGxheTogZmxleDsKICBhbGlnbi1pdGVtczogY2VudGVyOwogIGp1c3RpZnktY29udGVudDogY2VudGVyOwogIHRyYW5zaXRpb246IGJhY2tncm91bmQgLjJzIGVhc2UsIGNvbG9yIC4ycyBlYXNlLCBib3JkZXItY29sb3IgLjJzIGVhc2U7Cn0KCi5hcnJvdzpob3ZlciB7CiAgYmFja2dyb3VuZDogIzBGNzY2RTsKICBjb2xvcjogI2ZmZjsKICBib3JkZXItY29sb3I6ICMwRjc2NkU7Cn0KCi5kb3RzIHsKICBkaXNwbGF5OiBmbGV4OwogIGdhcDogOHB4Owp9CgouZG90IHsKICB3aWR0aDogOXB4OwogIGhlaWdodDogOXB4OwogIGJvcmRlci1yYWRpdXM6IDUwJTsKICBiYWNrZ3JvdW5kOiAjQ0ZFM0U4OwogIGJvcmRlcjogbm9uZTsKICBjdXJzb3I6IHBvaW50ZXI7CiAgcGFkZGluZzogMDsKICB0cmFuc2l0aW9uOiBiYWNrZ3JvdW5kIC4ycyBlYXNlLCB0cmFuc2Zvcm0gLjJzIGVhc2U7Cn0KCi5kb3QuYWN0aXZlIHsKICBiYWNrZ3JvdW5kOiAjMEY3NjZFOwogIHRyYW5zZm9ybTogc2NhbGUoMS40KTsKfQoKQG1lZGlhIChtYXgtd2lkdGg6IDc2OHB4KSB7CiAgLnJldmlld3MgeyBwYWRkaW5nOiA0OHB4IDE2cHggNjBweDsgfQogIC5yZXZpZXdzLXRpdGxlIHsgZm9udC1zaXplOiAyN3B4OyB9CiAgLnJldmlldy1jYXJkIHsgZmxleDogMCAwIDEwMCU7IH0KfTwvc3R5bGU+CjwvaGVhZD4KPGJvZHk+CjxkaXYgaWQ9InphcHB5LWJsb2NrLXJvb3QiPgo8ZGl2IGNsYXNzPSJyZXZpZXdzIiBkaXI9InJ0bCI+CiAgPGRpdiBjbGFzcz0icmV2aWV3cy1oZWFkIj4KICAgIDxzcGFuIGNsYXNzPSJyZXZpZXdzLWV5ZWJyb3ciPteR15nXp9eV16jXldeqINeQ157Xmdeq15nXldeqPC9zcGFuPgogICAgPGgyIGNsYXNzPSJyZXZpZXdzLXRpdGxlIj7XnteUINeU15zXp9eV15fXldeqINeQ15XXnteo15nXnSDXotec15nXoNeVPC9oMj4KICAgIDxkaXYgY2xhc3M9InJldmlld3MtcmF0aW5nIj4KICAgICAgPHNwYW4gY2xhc3M9InJldmlld3Mtc2NvcmUiPjUuMDwvc3Bhbj4KICAgICAgPHNwYW4gY2xhc3M9InJldmlld3Mtc3RhcnMiIGFyaWEtbGFiZWw9IteT15nXqNeV15IgNSDXnteq15XXmiA1Ij7imIXimIXimIXimIXimIU8L3NwYW4+CiAgICAgIDxzcGFuIGNsYXNzPSJyZXZpZXdzLWJhc2VkIj7XnteR15XXodehINei15wgNjgg15HXmden15XXqNeV16og15EtR29vZ2xlPC9zcGFuPgogICAgPC9kaXY+CiAgICA8YSBjbGFzcz0icmV2aWV3cy1idG4iIGhyZWY9Imh0dHBzOi8vd3d3Lmdvb2dsZS5jb20vbWFwcy9zZWFyY2gvP2FwaT0xJnF1ZXJ5PSVENyU5MyVENyVBMCVENyU5OSslRDclOUUlRDclOTAlRDclOTUlRDclQTAlRDclOTkrJUQ3JTk4JUQ3JTlCJUQ3JUEwJUQ3JTkwJUQ3JTk5KyVENyU5RSVENyU5NiVENyU5MiVENyVBMCVENyU5OSVENyU5RCIgdGFyZ2V0PSJfYmxhbmsiIHJlbD0ibm9vcGVuZXIgbm9yZWZlcnJlciI+15zXm9ecINeU15HXmden15XXqNeV16og15EtR29vZ2xlPC9hPgogIDwvZGl2PgoKICA8ZGl2IGNsYXNzPSJjYXJvdXNlbCI+CiAgICA8ZGl2IGNsYXNzPSJjYXJvdXNlbC10cmFjayIgaWQ9InRyYWNrIj4KCiAgICAgIDxhcnRpY2xlIGNsYXNzPSJyZXZpZXctY2FyZCI+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRvcCI+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOiMwRjc2NkUiPkE8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPkFtaXQgQ29oZW48L2Rpdj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRpbWUiPtec16TXoNeZIDMg16nXkdeV16LXldeqPC9kaXY+CiAgICAgICAgICA8L2Rpdj4KICAgICAgICA8L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctY2FyZC1zdGFycyI+4piF4piF4piF4piF4piFPC9kaXY+CiAgICAgICAgPHAgY2xhc3M9InJldmlldy10ZXh0Ij7Xnten16bXldei15ksINee16HXkdeZ16gg16TXoNeZ150sINeQ157XmdefLCDXlNeS15nXoiDXnNeq16fXnyDXnteW15LXnyDXnteo15vXlteZLCDXkNeZ16rXqCDXkNeqINeU16rXp9ec15Qg16rXldeaINeW157XnyDXp9em16gg15XXqteZ16fXnyDXkdee15fXmdeoINeU15XXktefPC9wPgogICAgICA8L2FydGljbGU+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojRjk3MzE2Ij7XpDwvZGl2PgogICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW1ldGEiPgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbmFtZSI+16TXoNeZ16DXlCDXntep15nXlzwvZGl2PgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+15zXpNeg15kgMyDXqdeR15XXoteV16o8L2Rpdj4KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4KICAgICAgICA8cCBjbGFzcz0icmV2aWV3LXRleHQiPteT16DXmSDXkNeT15nXkSDXldee16fXpteV16LXmSDXnteQ15XXky4g15TXkteZ16Ig15HXkNeV16rXlSDXmdeV150g16nXlNeq16fXqdeo16rXmS4g15zXkCDXkteR15Qg16rXqdec15XXnSDXotecINeR15nXp9eV16guINeU15LXldefINeV15TXnteX15nXqCDXodeR15nXqC48L3A+CiAgICAgIDwvYXJ0aWNsZT4KCiAgICAgIDxhcnRpY2xlIGNsYXNzPSJyZXZpZXctY2FyZCI+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRvcCI+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOiMwRTc0OTAiPlM8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPlNoYXJvbiBTaGFydml0PC9kaXY+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10aW1lIj7XnNek16DXmSDXl9eV15PXqTwvZGl2PgogICAgICAgICAgPC9kaXY+CiAgICAgICAgPC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LWNhcmQtc3RhcnMiPuKYheKYheKYheKYheKYhTwvZGl2PgogICAgICAgIDxwIGNsYXNzPSJyZXZpZXctdGV4dCI+16DXoteZ150g157XkNeV15MsINee16fXpteV16LXmSwg15zXkCDXntee16bXmdeQINeq16fXnNeV16osINee15fXmdeoINeh15HXmdeoLCDXnNeQINeU15nXlCDXkteWINeR157XlteS158sINee16bXkCDXk9ec15nXpNeUINeV16rXmden158sINek16rXqCDXqten15zXldeqINei15wg15TXk9eo15osINee15XXntec16Ug15HXl9eV150hPC9wPgogICAgICA8L2FydGljbGU+CgogICAgICA8YXJ0aWNsZSBjbGFzcz0icmV2aWV3LWNhcmQiPgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10b3AiPgogICAgICAgICAgPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDojN0MzQUVEIj5TPC9kaXY+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctbWV0YSI+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1uYW1lIj5TaGlyIEJhcmFrPC9kaXY+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10aW1lIj7XnNek16DXmSDXl9eV15PXqTwvZGl2PgogICAgICAgICAgPC9kaXY+CiAgICAgICAgPC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LWNhcmQtc3RhcnMiPuKYheKYheKYheKYheKYhTwvZGl2PgogICAgICAgIDxwIGNsYXNzPSJyZXZpZXctdGV4dCI+16nXmdeo15XXqiDXkNeT15nXkSDXnten16bXldei15kg15XXlteo15nXliwg16rXldeT15Qg16jXkdeUITwvcD4KICAgICAgPC9hcnRpY2xlPgoKICAgICAgPGFydGljbGUgY2xhc3M9InJldmlldy1jYXJkIj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdG9wIj4KICAgICAgICAgIDxkaXYgY2xhc3M9ImF2YXRhciIgc3R5bGU9ImJhY2tncm91bmQ6I0RCMjc3NyI+16c8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPten15zXqNeUINeQ15XXpNeZ16g8L2Rpdj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRpbWUiPtec16TXoNeZINeX15XXk9epPC9kaXY+CiAgICAgICAgICA8L2Rpdj4KICAgICAgICA8L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctY2FyZC1zdGFycyI+4piF4piF4piF4piF4piFPC9kaXY+CiAgICAgICAgPHAgY2xhc3M9InJldmlldy10ZXh0Ij7XoteR15XXk9eUINeZ16TXlCwg157XodeV15PXqNeqLCDXoNen15nXlC4g15nXl9ehINeg16LXmdedINeV16DXl9ee15MuINee157XnNeZ16bXlCDXkdeX15XXnSE8L3A+CiAgICAgIDwvYXJ0aWNsZT4KCiAgICAgIDxhcnRpY2xlIGNsYXNzPSJyZXZpZXctY2FyZCI+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRvcCI+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOiMwRjc2NkUiPmU8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPmV0aSBjb2hlbjwvZGl2PgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+15zXpNeg15kg15fXldeT16nXmdeZ1508L2Rpdj4KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4KICAgICAgICA8cCBjbGFzcz0icmV2aWV3LXRleHQiPtee16fXpteV16LXnywg15DXnteZ158sINeQ15PXmdeRLCDXl9eV15XXmdeUINee16rXp9eg16og157Xqdeo15HXqNeR15nXnSDXkNeX16jXmdedLCDXlNeh15HXmdeoLCDXotep15Qg16LXkdeV15PXlCDXoNeU15PXqNeqLCDXldee15fXmdeoINeh15HXmdeoINeV15TXkteV1588L3A+CiAgICAgIDwvYXJ0aWNsZT4KCiAgICAgIDxhcnRpY2xlIGNsYXNzPSJyZXZpZXctY2FyZCI+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRvcCI+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOiNGOTczMTYiPlM8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPlNobG9tbyBEYXZpZDwvZGl2PgogICAgICAgICAgICA8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+15zXpNeg15kg15fXldeT16nXmdeZ1508L2Rpdj4KICAgICAgICAgIDwvZGl2PgogICAgICAgIDwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4KICAgICAgICA8cCBjbGFzcz0icmV2aWV3LXRleHQiPteU15LXmdeiINeR15bXntefINeY15nXpNecINeR157XmdeW15XXkiDXlNee16jXm9eW15kg15HXpteV16jXlCDXmdeh15XXk9eZ16og16LXkdeV15PXlCDXoNen15nXlCDXmdeh15XXk9eZ16og15XXnten16bXldei15nXqiwg157Xldee15zXpSDXnteQ15M8L3A+CiAgICAgIDwvYXJ0aWNsZT4KCiAgICAgIDxhcnRpY2xlIGNsYXNzPSJyZXZpZXctY2FyZCI+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LXRvcCI+CiAgICAgICAgICA8ZGl2IGNsYXNzPSJhdmF0YXIiIHN0eWxlPSJiYWNrZ3JvdW5kOiMwRTc0OTAiPkE8L2Rpdj4KICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4KICAgICAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LW5hbWUiPkFnYW0gU2hhcm9uPC9kaXY+CiAgICAgICAgICAgIDxkaXYgY2xhc3M9InJldmlldy10aW1lIj7XnNek16DXmSDXl9eV15PXqdeZ15nXnTwvZGl2PgogICAgICAgICAgPC9kaXY+CiAgICAgICAgPC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0icmV2aWV3LWNhcmQtc3RhcnMiPuKYheKYheKYheKYheKYhTwvZGl2PgogICAgICAgIDxwIGNsYXNzPSJyZXZpZXctdGV4dCI+15PXoNeZINeq15XXqteXISDXkNeT15nXkSwg16nXmdeo15XXqteZINeV157Xp9em15XXoteZLiDXoteR15Mg15HXpteV16jXlCDXoNen15nXmdeUINeV157XodeV15PXqNeqLiDXntee15zXmdelITwvcD4KICAgICAgPC9hcnRpY2xlPgoKICAgIDwvZGl2PgogIDwvZGl2PgoKICA8ZGl2IGNsYXNzPSJjYXJvdXNlbC1jb250cm9scyI+CiAgICA8YnV0dG9uIGNsYXNzPSJhcnJvdyIgaWQ9InByZXYiIGFyaWEtbGFiZWw9IteU16fXldeT150iPiYjMTAwOTU7PC9idXR0b24+CiAgICA8ZGl2IGNsYXNzPSJkb3RzIiBpZD0iZG90cyI+PC9kaXY+CiAgICA8YnV0dG9uIGNsYXNzPSJhcnJvdyIgaWQ9Im5leHQiIGFyaWEtbGFiZWw9IteU15HXkCI+JiMxMDA5NDs8L2J1dHRvbj4KICA8L2Rpdj4KPC9kaXY+CjwvZGl2Pgo8c2NyaXB0PgogICAgKGZ1bmN0aW9uKCl7CiAgICAgIHZhciBJRCA9ICJibGtfMjk1Y2MyMjY2NDQ4IjsKICAgICAgdmFyIGxhc3QgPSAwOwogICAgICBmdW5jdGlvbiByb290RWwoKXsgcmV0dXJuIGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCd6YXBweS1ibG9jay1yb290JykgfHwgZG9jdW1lbnQuYm9keTsgfQogICAgICBmdW5jdGlvbiBwb3N0SGVpZ2h0KCl7CiAgICAgICAgdHJ5IHsKICAgICAgICAgIHZhciBlbCA9IHJvb3RFbCgpOwogICAgICAgICAgaWYgKCFlbCkgcmV0dXJuOwogICAgICAgICAgdmFyIGggPSBNYXRoLmNlaWwoZWwuZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCkuaGVpZ2h0KTsKICAgICAgICAgIGlmICghaCB8fCBoID09PSBsYXN0KSByZXR1cm47CiAgICAgICAgICBsYXN0ID0gaDsKICAgICAgICAgIHBhcmVudC5wb3N0TWVzc2FnZSh7IF9femFwcHlCbG9jazogdHJ1ZSwgdHlwZTogJ3Jlc2l6ZScsIGlkOiBJRCwgaGVpZ2h0OiBoIH0sICcqJyk7CiAgICAgICAgfSBjYXRjaCAoZSkge30KICAgICAgfQogICAgICB3aW5kb3cuYWRkRXZlbnRMaXN0ZW5lcignbG9hZCcsIHBvc3RIZWlnaHQpOwogICAgICB0cnkgeyBuZXcgUmVzaXplT2JzZXJ2ZXIocG9zdEhlaWdodCkub2JzZXJ2ZShyb290RWwoKSk7IH0gY2F0Y2ggKGUpIHt9CiAgICAgIHNldFRpbWVvdXQocG9zdEhlaWdodCwgNjApOyBzZXRUaW1lb3V0KHBvc3RIZWlnaHQsIDMwMCk7IHNldFRpbWVvdXQocG9zdEhlaWdodCwgMTAwMCk7CiAgICB9KSgpOwogIDwvc2NyaXB0Pgo8c2NyaXB0PihmdW5jdGlvbiAoKSB7CiAgdmFyIHJldmlld3MgPSBbCiAgICB7IG5hbWU6ICdBbWl0IENvaGVuJywgdGltZTogJ9ec16TXoNeZIDMg16nXkdeV16LXldeqJywgdGV4dDogJ9ee16fXpteV16LXmSwg157XodeR15nXqCDXpNeg15nXnSwg15DXnteZ158sINeU15LXmdeiINec16rXp9efINee15bXktefINee16jXm9eW15ksINeQ15nXqteoINeQ16og15TXqten15zXlCDXqteV15og15bXntefINen16bXqCDXldeq15nXp9efINeR157Xl9eZ16gg15TXldeS158nLCBjb2xvcjogJyMwRjc2NkUnIH0sCiAgICB7IG5hbWU6ICfXpNeg15nXoNeUINee16nXmdeXJywgdGltZTogJ9ec16TXoNeZIDMg16nXkdeV16LXldeqJywgdGV4dDogJ9eT16DXmSDXkNeT15nXkSDXldee16fXpteV16LXmSDXnteQ15XXky4g15TXkteZ16Ig15HXkNeV16rXlSDXmdeV150g16nXlNeq16fXqdeo16rXmS4g15zXkCDXkteR15Qg16rXqdec15XXnSDXotecINeR15nXp9eV16guINeU15LXldefINeV15TXnteX15nXqCDXodeR15nXqC4nLCBjb2xvcjogJyNGOTczMTYnIH0sCiAgICB7IG5hbWU6ICdTaGFyb24gU2hhcnZpdCcsIHRpbWU6ICfXnNek16DXmSDXl9eV15PXqScsIHRleHQ6ICfXoNei15nXnSDXnteQ15XXkywg157Xp9em15XXoteZLCDXnNeQINee157XpteZ15Ag16rXp9ec15XXqiwg157Xl9eZ16gg16HXkdeZ16gsINec15Ag15TXmdeUINeS15Yg15HXnteW15LXnywg157XpteQINeT15zXmdek15Qg15XXqteZ16fXnywg16TXqteoINeq16fXnNeV16og16LXnCDXlNeT16jXmiwg157Xldee15zXpSDXkdeX15XXnSEnLCBjb2xvcjogJyMwRTc0OTAnIH0sCiAgICB7IG5hbWU6ICdTaGlyIEJhcmFrJywgdGltZTogJ9ec16TXoNeZINeX15XXk9epJywgdGV4dDogJ9ep15nXqNeV16og15DXk9eZ15Eg157Xp9em15XXoteZINeV15bXqNeZ15YsINeq15XXk9eUINeo15HXlCEnLCBjb2xvcjogJyM3QzNBRUQnIH0sCiAgICB7IG5hbWU6ICfXp9ec16jXlCDXkNeV16TXmdeoJywgdGltZTogJ9ec16TXoNeZINeX15XXk9epJywgdGV4dDogJ9ei15HXldeT15Qg15nXpNeULCDXnteh15XXk9eo16osINeg16fXmdeULiDXmdeX16Eg16DXoteZ150g15XXoNeX157Xky4g157Xntec15nXpteUINeR15fXldedIScsIGNvbG9yOiAnI0RCMjc3NycgfSwKICAgIHsgbmFtZTogJ2V0aSBjb2hlbicsIHRpbWU6ICfXnNek16DXmSDXl9eV15PXqdeZ15nXnScsIHRleHQ6ICfXnten16bXldei158sINeQ157XmdefLCDXkNeT15nXkSwg15fXldeV15nXlCDXnteq16fXoNeqINee16nXqNeR16jXkdeZ150g15DXl9eo15nXnSwg15TXodeR15nXqCwg16LXqdeUINei15HXldeT15Qg16DXlNeT16jXqiwg15XXnteX15nXqCDXodeR15nXqCDXldeU15LXldefJywgY29sb3I6ICcjMEY3NjZFJyB9LAogICAgeyBuYW1lOiAnU2hsb21vIERhdmlkJywgdGltZTogJ9ec16TXoNeZINeX15XXk9ep15nXmdedJywgdGV4dDogJ9eU15LXmdeiINeR15bXntefINeY15nXpNecINeR157XmdeW15XXkiDXlNee16jXm9eW15kg15HXpteV16jXlCDXmdeh15XXk9eZ16og16LXkdeV15PXlCDXoNen15nXlCDXmdeh15XXk9eZ16og15XXnten16bXldei15nXqiwg157Xldee15zXpSDXnteQ15MnLCBjb2xvcjogJyNGOTczMTYnIH0sCiAgICB7IG5hbWU6ICdBZ2FtIFNoYXJvbicsIHRpbWU6ICfXnNek16DXmSDXl9eV15PXqdeZ15nXnScsIHRleHQ6ICfXk9eg15kg16rXldeq15chINeQ15PXmdeRLCDXqdeZ16jXldeq15kg15XXnten16bXldei15kuINei15HXkyDXkdem15XXqNeUINeg16fXmdeZ15Qg15XXnteh15XXk9eo16ouINee157XnNeZ16UhJywgY29sb3I6ICcjMEU3NDkwJyB9CiAgXTsKCiAgdmFyIHRyYWNrID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ3RyYWNrJyk7CiAgdmFyIGRvdHNFbCA9IGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdkb3RzJyk7CiAgdmFyIHByZXZCdG4gPSBkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgncHJldicpOwogIHZhciBuZXh0QnRuID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoJ25leHQnKTsKCiAgZnVuY3Rpb24gaW5pdGlhbChuYW1lKSB7CiAgICB2YXIgY2ggPSBuYW1lLnRyaW0oKS5jaGFyQXQoMCk7CiAgICByZXR1cm4gY2gudG9VcHBlckNhc2UoKTsKICB9CgogIHJldmlld3MuZm9yRWFjaChmdW5jdGlvbiAocikgewogICAgdmFyIGNhcmQgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdhcnRpY2xlJyk7CiAgICBjYXJkLmNsYXNzTmFtZSA9ICdyZXZpZXctY2FyZCc7CiAgICBjYXJkLmlubmVySFRNTCA9CiAgICAgICc8ZGl2IGNsYXNzPSJyZXZpZXctdG9wIj4nICsKICAgICAgICAnPGRpdiBjbGFzcz0iYXZhdGFyIiBzdHlsZT0iYmFja2dyb3VuZDonICsgci5jb2xvciArICciPicgKyBpbml0aWFsKHIubmFtZSkgKyAnPC9kaXY+JyArCiAgICAgICAgJzxkaXYgY2xhc3M9InJldmlldy1tZXRhIj4nICsKICAgICAgICAgICc8ZGl2IGNsYXNzPSJyZXZpZXctbmFtZSI+JyArIHIubmFtZSArICc8L2Rpdj4nICsKICAgICAgICAgICc8ZGl2IGNsYXNzPSJyZXZpZXctdGltZSI+JyArIHIudGltZSArICc8L2Rpdj4nICsKICAgICAgICAnPC9kaXY+JyArCiAgICAgICc8L2Rpdj4nICsKICAgICAgJzxkaXYgY2xhc3M9InJldmlldy1jYXJkLXN0YXJzIj7imIXimIXimIXimIXimIU8L2Rpdj4nICsKICAgICAgJzxwIGNsYXNzPSJyZXZpZXctdGV4dCI+JyArIHIudGV4dCArICc8L3A+JzsKICAgIHRyYWNrLmFwcGVuZENoaWxkKGNhcmQpOwoKICAgIHZhciBkb3QgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdidXR0b24nKTsKICAgIGRvdC5jbGFzc05hbWUgPSAnZG90JzsKICAgIGRvdC5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCByLm5hbWUpOwogICAgZG90LmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywgZnVuY3Rpb24gKCkgewogICAgICBjYXJkLnNjcm9sbEludG9WaWV3KHsgYmVoYXZpb3I6ICdzbW9vdGgnLCBpbmxpbmU6ICdzdGFydCcsIGJsb2NrOiAnbmVhcmVzdCcgfSk7CiAgICB9KTsKICAgIGRvdHNFbC5hcHBlbmRDaGlsZChkb3QpOwogIH0pOwoKICB2YXIgY2FyZHMgPSBBcnJheS5wcm90b3R5cGUuc2xpY2UuY2FsbCh0cmFjay5jaGlsZHJlbik7CiAgdmFyIGRvdHMgPSBBcnJheS5wcm90b3R5cGUuc2xpY2UuY2FsbChkb3RzRWwuY2hpbGRyZW4pOwogIHZhciBjdXJyZW50ID0gMDsKCiAgZnVuY3Rpb24gdXBkYXRlRG90cygpIHsKICAgIHZhciBjZW50ZXIgPSB0cmFjay5zY3JvbGxMZWZ0ICsgdHJhY2suY2xpZW50V2lkdGggLyAyOwogICAgdmFyIGJlc3QgPSAwLCBiZXN0RGlzdCA9IEluZmluaXR5OwogICAgY2FyZHMuZm9yRWFjaChmdW5jdGlvbiAoYywgaSkgewogICAgICB2YXIgbWlkID0gYy5vZmZzZXRMZWZ0ICsgYy5vZmZzZXRXaWR0aCAvIDI7CiAgICAgIHZhciBkID0gTWF0aC5hYnMobWlkIC0gY2VudGVyKTsKICAgICAgaWYgKGQgPCBiZXN0RGlzdCkgeyBiZXN0RGlzdCA9IGQ7IGJlc3QgPSBpOyB9CiAgICB9KTsKICAgIGN1cnJlbnQgPSBiZXN0OwogICAgZG90cy5mb3JFYWNoKGZ1bmN0aW9uIChkLCBpKSB7CiAgICAgIGQuY2xhc3NMaXN0LnRvZ2dsZSgnYWN0aXZlJywgaSA9PT0gY3VycmVudCk7CiAgICB9KTsKICB9CgogIGZ1bmN0aW9uIGdvKGRpcikgewogICAgdmFyIG5leHQgPSBjdXJyZW50ICsgZGlyOwogICAgaWYgKG5leHQgPCAwKSBuZXh0ID0gMDsKICAgIGlmIChuZXh0ID4gY2FyZHMubGVuZ3RoIC0gMSkgbmV4dCA9IGNhcmRzLmxlbmd0aCAtIDE7CiAgICBjYXJkc1tuZXh0XS5zY3JvbGxJbnRvVmlldyh7IGJlaGF2aW9yOiAnc21vb3RoJywgaW5saW5lOiAnc3RhcnQnLCBibG9jazogJ25lYXJlc3QnIH0pOwogIH0KCiAgcHJldkJ0bi5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsIGZ1bmN0aW9uICgpIHsgZ28oLTEpOyB9KTsKICBuZXh0QnRuLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywgZnVuY3Rpb24gKCkgeyBnbygxKTsgfSk7CgogIHRyYWNrLmFkZEV2ZW50TGlzdGVuZXIoJ3Njcm9sbCcsIHVwZGF0ZURvdHMsIHsgcGFzc2l2ZTogdHJ1ZSB9KTsKCiAgdmFyIHN0YXJ0WCA9IDAsIGRlbHRhWCA9IDAsIHRyYWNraW5nID0gZmFsc2U7CiAgdHJhY2suYWRkRXZlbnRMaXN0ZW5lcigndG91Y2hzdGFydCcsIGZ1bmN0aW9uIChlKSB7CiAgICBzdGFydFggPSBlLnRvdWNoZXNbMF0uY2xpZW50WDsKICAgIHRyYWNraW5nID0gdHJ1ZTsKICB9LCB7IHBhc3NpdmU6IHRydWUgfSk7CiAgdHJhY2suYWRkRXZlbnRMaXN0ZW5lcigndG91Y2htb3ZlJywgZnVuY3Rpb24gKGUpIHsKICAgIGlmICghdHJhY2tpbmcpIHJldHVybjsKICAgIGRlbHRhWCA9IGUudG91Y2hlc1swXS5jbGllbnRYIC0gc3RhcnRYOwogIH0sIHsgcGFzc2l2ZTogdHJ1ZSB9KTsKICB0cmFjay5hZGRFdmVudExpc3RlbmVyKCd0b3VjaGVuZCcsIGZ1bmN0aW9uICgpIHsKICAgIGlmICghdHJhY2tpbmcpIHJldHVybjsKICAgIHRyYWNraW5nID0gZmFsc2U7CiAgICBpZiAoTWF0aC5hYnMoZGVsdGFYKSA+IDQwKSB7CiAgICAgIC8vIFJUTDogc3dpcGUgcmlnaHQgKHBvc2l0aXZlKSA9IHByZXZpb3VzLCBzd2lwZSBsZWZ0IChuZWdhdGl2ZSkgPSBuZXh0CiAgICAgIGlmIChkZWx0YVggPiAwKSB7IGdvKC0xKTsgfSBlbHNlIHsgZ28oMSk7IH0KICAgIH0KICAgIGRlbHRhWCA9IDA7CiAgfSk7CgogIHVwZGF0ZURvdHMoKTsKfSkoKTs8L3NjcmlwdD4KPC9ib2R5Pgo8L2h0bWw+"><iframe class="zappy-block-frame" data-zappy-block-frame="blk_295cc2266448" title="ביקורות Google" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer" style="width:100%;border:0;display:block;min-height:120px;overflow:hidden;"></iframe></section>
 
-      <!-- Large testimonial card (START / RIGHT) -->
-      <article class="index-testimonials-section__card index-testimonials-section__card--large">
-        <div class="index-testimonials-section__card-inner">
-          <div class="index-testimonials-section__quote-mark" aria-hidden="true">"</div>
-          <div class="index-testimonials-section__stars" aria-label="דירוג 5 כוכבים">
-            <i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i>
-          </div>
-          <blockquote class="index-testimonials-section__quote">
-            <p>דני אבחן את התקלה תוך דקות ספורות. הגעתי עם מזגן שכל טכנאי אחר אמר לי להחליף, ודני מצא את הבעיה המדויקת — קבל שרוף שעלה כמה עשרות שקלים. הוא הסביר לי בדיוק מה קרה, הראה לי את החלק הפגום, ותיקן הכל תוך שעה. זו מקצועיות אמיתית של טכנאי מזגנים עם ניסיון שטח אמיתי.</p>
-          </blockquote>
-          <footer class="index-testimonials-section__author">
-            <div class="index-testimonials-section__author-avatar" aria-hidden="true">
-              <span>א</span>
-            </div>
-            <div class="index-testimonials-section__author-info">
-              <h3 class="index-testimonials-section__author-name">אלון כהן</h3>
-              <span class="index-testimonials-section__author-context">דירה פרטית, תל אביב</span>
-            </div>
-          </footer>
-          <div class="index-testimonials-section__card-corner" aria-hidden="true"></div>
-        </div>
-      </article>
 
-      <!-- Photo strip (center) -->
-      <div class="index-testimonials-section__photo-strip">
-        <img data-placeholder="index-testimonials-image-1" data-context="Close-up editorial photograph of professional HVAC technician tools and equipment laid out on a work surface — including refrigerant gauges, wrenches, and diagnostic tools — with a partially disassembled air conditioning unit in the background, warm workshop lighting, teal and copper tones, technical and trustworthy mood" width="260" height="520" src="/assets/site-index-testimonials-image-1.webp" alt="כלי עבודה מקצועיים של טכנאי מזגנים">
-        <div class="index-testimonials-section__photo-overlay" aria-hidden="true"></div>
-        <div class="index-testimonials-section__photo-label" aria-hidden="true">
-          <span>ציוד מקצועי</span>
-          <span>אבחון מדויק</span>
-        </div>
-      </div>
-
-      <!-- Two stacked smaller cards (END / Left) -->
-      <div class="index-testimonials-section__stack">
-        <article class="index-testimonials-section__card index-testimonials-section__card--small">
-          <div class="index-testimonials-section__card-inner">
-            <div class="index-testimonials-section__quote-mark index-testimonials-section__quote-mark--sm" aria-hidden="true">"</div>
-            <div class="index-testimonials-section__stars" aria-label="דירוג 5 כוכבים">
-              <i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i>
-            </div>
-            <blockquote class="index-testimonials-section__quote">
-              <p>הגיע בזמן שהבטיח, עבד בצורה מסודרת ונקייה לחלוטין. לא השאיר אחריו אבק או לכלוך. העבודה הייתה מהירה ומדויקת, והמזגן עובד מעולה. מומלץ בחום לכל מי שצריך תיקון מזגנים אמין.</p>
-            </blockquote>
-            <footer class="index-testimonials-section__author">
-              <div class="index-testimonials-section__author-avatar index-testimonials-section__author-avatar--teal" aria-hidden="true">
-                <span>מ</span>
-              </div>
-              <div class="index-testimonials-section__author-info">
-                <h3 class="index-testimonials-section__author-name">מיכל לוי</h3>
-                <span class="index-testimonials-section__author-context">משרד, רמת גן</span>
-              </div>
-            </footer>
-            <div class="index-testimonials-section__card-corner" aria-hidden="true"></div>
-          </div>
-        </article>
-
-        <article class="index-testimonials-section__card index-testimonials-section__card--small">
-          <div class="index-testimonials-section__card-inner">
-            <div class="index-testimonials-section__quote-mark index-testimonials-section__quote-mark--sm" aria-hidden="true">"</div>
-            <div class="index-testimonials-section__stars" aria-label="דירוג 5 כוכבים">
-              <i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i>
-            </div>
-            <blockquote class="index-testimonials-section__quote">
-              <p>דני הסביר לי כל שלב בתהליך — מה הבעיה, מה האפשרויות, ומה המחיר הצפוי. לא לחץ אותי לרכוש חלפים מיותרים. בסוף קיבלתי החלטה מושכלת וחסכתי כסף. זה בדיוק מה שמחפשים בטכנאי.</p>
-            </blockquote>
-            <footer class="index-testimonials-section__author">
-              <div class="index-testimonials-section__author-avatar index-testimonials-section__author-avatar--accent" aria-hidden="true">
-                <span>ר</span>
-              </div>
-              <div class="index-testimonials-section__author-info">
-                <h3 class="index-testimonials-section__author-name">רון אברהם</h3>
-                <span class="index-testimonials-section__author-context">חנות, פתח תקווה</span>
-              </div>
-            </footer>
-            <div class="index-testimonials-section__card-corner" aria-hidden="true"></div>
-          </div>
-        </article>
-      </div>
-    </div>
-    <!-- /Editorial Grid -->
-  </div>
-
-  <!-- Bottom arc divider transitioning to dark CTA section -->
-  <div class="index-testimonials-section__divider-wrapper">
-    <svg data-no-icon-edit="true" aria-hidden="true" viewBox="0 0 1440 90" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M0,90 L0,55 Q180,10 360,38 Q540,65 720,28 Q900,-8 1080,32 Q1260,68 1440,45 L1440,90 Z" fill="#0F5F5A"></path>
-      <!-- Cyan mist overlay -->
-      <path d="M0,90 L0,72 Q200,55 400,65 Q600,75 800,58 Q1000,42 1200,62 Q1320,72 1440,65 L1440,90 Z" fill="#0F5F5A"></path>
-    </svg>
-  </div>
-</section>
 
 <section class="index-cta-section" data-layout-spec="בית-cta" dir="rtl">
   <div class="index-cta-bg-layer" aria-hidden="true">
@@ -1678,7 +2125,7 @@
       <!-- Column 1: Company Info -->
       <div class="footer-col footer-brand">
         <a href="/" class="footer-logo-link">
-          <img src="/assets/logo.webp" alt="דני מאוני טכנאי מזגנים" class="logo">
+          <img src="/assets/logo.webp" alt="דני מאוני טכנאי מזגנים" class="logo" decoding="async" width="35" height="35">
         </a>
         <p class="footer-tagline">מומחים בהתקנה, תיקון ותחזוקה של מזגנים — שירות מקצועי, אמין ומהיר לכל סוגי המזגנים.</p>
         <div class="footer-social">
@@ -1783,6 +2230,10 @@
 
     <script src="/script.js"></script>
 
+    <script id="zappy-font-awesome-loader">
+(function(){if(window.__zappyFontAwesomeLoader)return;window.__zappyFontAwesomeLoader=true;var href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';function load(){if(document.querySelector('link[href*="font-awesome"][href*="all.min.css"]'))return;var l=document.createElement('link');l.rel='stylesheet';l.href=href;l.crossOrigin='anonymous';l.referrerPolicy='no-referrer';document.head.appendChild(l);}function schedule(){if('requestIdleCallback'in window){requestIdleCallback(load,{timeout:5000});}else{setTimeout(load,3500);}}['pointerdown','keydown','touchstart','mouseover'].forEach(function(evt){window.addEventListener(evt,load,{once:true,passive:true});});schedule();})();
+</script>
+
     <script id="zappy-mobile-submenu-script">
     (function() {
       function initMobileSubmenuToggles() {
@@ -1847,10 +2298,10 @@
       var st=true?td:tl;
       nb.style.transition='background 0.3s ease,backdrop-filter 0.3s ease,-webkit-backdrop-filter 0.3s ease,box-shadow 0.3s ease';
       if(cm)cm.style.transition='background 0.3s ease,backdrop-filter 0.3s ease,-webkit-backdrop-filter 0.3s ease';
-      var neSel='a,.navbar-brand,.navbar-brand a,.dropdown-toggle,.mobile-toggle,.phone-header-btn,.mobile-hamburger-btn,.mobile-close-btn,.mobile-submenu-toggle,.nav-link';
+      var neSel='a,.navbar-brand,.navbar-brand a,.dropdown-toggle,.mobile-toggle,.phone-header-btn,.mobile-hamburger-btn,.mobile-close-btn,.mobile-submenu-toggle,.nav-link,.lang-switcher-current';
       var skipCls=['cart-link','login-link','nav-search-toggle','search-toggle'];
-      function sTC(c,clr){var els=c.querySelectorAll(neSel);for(var i=0;i<els.length;i++){var sk=false;if(els[i].closest('.sub-menu')||els[i].closest('.dropdown-menu')){sk=true;}for(var j=0;j<skipCls.length;j++){if(els[i].classList.contains(skipCls[j])){sk=true;break;}}if(!sk)els[i].style.setProperty('color',clr,'important');}}
-      function cTC(c){var els=c.querySelectorAll(neSel);for(var i=0;i<els.length;i++){if(els[i].closest('.sub-menu')||els[i].closest('.dropdown-menu'))continue;els[i].style.removeProperty('color');}}
+      function sTC(c,clr){var els=c.querySelectorAll(neSel);for(var i=0;i<els.length;i++){var sk=false;if(els[i].closest('.sub-menu')||els[i].closest('.dropdown-menu')){sk=true;}for(var j=0;j<skipCls.length;j++){if(els[i].classList.contains(skipCls[j])){sk=true;break;}}if(!sk)els[i].style.setProperty('color',clr,'important');}try{if(typeof window.fixLanguageSwitcherColor==='function')window.fixLanguageSwitcherColor();}catch(e){}}
+      function cTC(c){var els=c.querySelectorAll(neSel);for(var i=0;i<els.length;i++){if(els[i].closest('.sub-menu')||els[i].closest('.dropdown-menu'))continue;els[i].style.removeProperty('color');}try{if(typeof window.fixLanguageSwitcherColor==='function')window.fixLanguageSwitcherColor();}catch(e){}}
       function applyScrolled(){
         nb.classList.add('scrolled');
         if(window.innerWidth>768){
@@ -1882,11 +2333,10 @@
       window.addEventListener('scroll',onS,{passive:true});
       window.addEventListener('resize',onS,{passive:true});
       onS();
-      var heroEl=document.querySelector('section[class*="hero"],[data-hero-type],main:not(.courses-page-main)>section:first-child');
+      var heroEl=document.querySelector('section[class*="hero"],section[class*="Hero"],[data-hero-type],[data-zappy-section="hero"]');if(!heroEl){var _cs=document.querySelectorAll('main:not(.courses-page-main)>section,main:not(.courses-page-main) section,body>section,.zappy-page-sections>section');for(var _si=0;_si<Math.min(_cs.length,4);_si++){var _s=_cs[_si];var _cl=((_s.className||'')+'').toLowerCase();if(/announce|ticker|marquee|promo-bar|top-bar|notification/.test(_cl))continue;if(_s.getAttribute('data-zappy-section')==='announcement')continue;heroEl=_s;break;}}
       var hasDH=false;
-      if(heroEl){var hCs=getComputedStyle(heroEl);var hBI=hCs.backgroundImage;if(hBI&&hBI!=='none'){if(hBI.indexOf('url(')!==-1){var hM2=hCs.backgroundColor.match(/\d+/g);if(hM2&&hM2.length>=3){hasDH=sLum(parseInt(hM2[0]),parseInt(hM2[1]),parseInt(hM2[2]))<0.4;}else{hasDH=true;}}else if(hBI.indexOf('gradient')!==-1){var cM=hBI.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g);if(cM&&cM.length>0){var tLm=0;for(var ci=0;ci<cM.length;ci++){var pts=cM[ci].match(/\d+/g);tLm+=sLum(parseInt(pts[0]),parseInt(pts[1]),parseInt(pts[2]));}hasDH=(tLm/cM.length)<0.4;}else{hasDH=true;}}else{hasDH=true;}}else{var hM=hCs.backgroundColor.match(/\d+/g);if(hM&&hM.length>=3){hasDH=sLum(parseInt(hM[0]),parseInt(hM[1]),parseInt(hM[2]))<0.4;}}}
+      if(heroEl){var hCs=getComputedStyle(heroEl);var hBI=hCs.backgroundImage;if(hBI&&hBI!=='none'){if(hBI.indexOf('url(')!==-1){var hM2=hCs.backgroundColor.match(/\d+/g);if(hM2&&hM2.length>=3){hasDH=sLum(parseInt(hM2[0]),parseInt(hM2[1]),parseInt(hM2[2]))<0.4;}else{hasDH=true;}}else if(hBI.indexOf('gradient')!==-1){var cM=hBI.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g);if(cM&&cM.length>0){var tLm=0;for(var ci=0;ci<cM.length;ci++){var pts=cM[ci].match(/\d+/g);tLm+=sLum(parseInt(pts[0]),parseInt(pts[1]),parseInt(pts[2]));}hasDH=(tLm/cM.length)<0.4;}else{hasDH=true;}}else{hasDH=true;}}else{var hM=hCs.backgroundColor.match(/\d+/g);if(hM&&hM.length>=3){hasDH=sLum(parseInt(hM[0]),parseInt(hM[1]),parseInt(hM[2]))<0.4;}if(!hasDH){if(heroEl.querySelector('[data-hero-bg],[data-hero-background],.zappy-section-video-bg,.zappy-section-video')){hasDH=true;}else{var _mk=heroEl.querySelectorAll('img,video');for(var _mi=0;_mi<_mk.length;_mi++){var _mp=getComputedStyle(_mk[_mi]).position;if(_mp==='absolute'||_mp==='fixed'){hasDH=true;break;}}}}}}
       if(!hasDH){window.removeEventListener('scroll',onS);window.removeEventListener('resize',onS);applyScrolled();window._zappyNavNoDarkHero=true;}
     })();
     </script>
-</body>
-</html>
+</body></html>
