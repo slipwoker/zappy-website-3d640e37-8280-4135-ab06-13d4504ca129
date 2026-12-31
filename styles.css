@@ -10293,10 +10293,10 @@ div[id*="mic-access-tool-box"] button[class*="reset"] * {
 }
 
 .google-reviews-cta-section .excellent {
-  font-size: 22px;
-  font-weight: 800;
+  font-size: 26px;
+  font-weight: 900;
   letter-spacing: 3px;
-  color: var(--background-color, var(--background, var(--bg-light, #334155)));
+  color: #1e3a8a;
 }
 
 .google-reviews-cta-section .stars-score {
@@ -10324,9 +10324,9 @@ div[id*="mic-access-tool-box"] button[class*="reset"] * {
 }
 
 .google-reviews-cta-section .review-count {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--background-color, var(--background, var(--bg-light, #334155)));
+  font-size: 20px;
+  font-weight: 800;
+  color: #1e3a8a;
   margin-bottom: 14px;
 }
 
@@ -10372,8 +10372,11 @@ div[id*="mic-access-tool-box"] button[class*="reset"] * {
 .google-reviews-cta-section .google-reviews-cta {
   color: #ffffff !important;
 }
-/* zappy-self-heal */
-.google-reviews-cta-section .excellent { font-size: 22px !important; }
+.google-reviews-cta-section .excellent {
+  font-size: 26px;
+  color: #1e3a8a;
+  font-weight: 900;
+}
 
 /* mobile-submenu-overflow-fix */
 @media (max-width: 768px) {
